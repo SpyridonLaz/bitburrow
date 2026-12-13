@@ -1,0 +1,41 @@
+# AGENT.md — BitBurrow agent entry point
+
+BitBurrow is a local, one-way backup and file-organization app for Windows, built for one person who archives personal files to an external drive. It copies files with SHA-256 verification, never deletes originals, and keeps a searchable local catalog. The description shown in the launcher lives in `../launcher-entry.json` → `description`.
+
+## Reading order
+1. `readme.md` — what it is, scope, status
+2. `architecture.md` — desktop, engine, catalog, models and how they connect
+3. `../CLAUDE.md` → "Confirmed behavior" — the product rules (archive layout, categories, review, privacy). That is their only home.
+4. `glossary.md` — the domain words
+5. `database-model.md` — the SQLite catalog
+6. `design-system.md` — visual reference (mandatory for UI work)
+7. `memory.md`, `decisions.md` — standing rules and past choices (never re-propose rejected ideas)
+8. `roadmap.md`, `todo.md` — what's open
+9. `deployment.md`, `integrations.md`, `changelog.md` — as needed
+
+Long-form documents in `../docs/`:
+- `refactor-plan.md` — current product brief (Dec 13 2026, "Organize first, back up safely") and its acceptance checklist
+- `BitBurrow_PLAN.md` — the full design plan (hybrid storage, protected groups, safe migration, journal)
+- `ORGANIZE.md`, `RELEASE.md`, `TEST-RESULTS.txt` — the legacy 2.7 WPF preview: user guide, release assessment and its last test run (236 OK)
+- `../design/Start here.md`, `../design/Workspace-Preview-3.html` — HTML design reviews with sample data
+
+## Hard rules
+- **One fact, one place.** Link, don't copy.
+- **Never delete or move a user's originals.** No destructive migration of earlier backup trees is authorized (`../CLAUDE.md`).
+- **Explicit stays isolated.** Explicit items never appear in ordinary views, pickers, search or copy scopes.
+- **Everything runs locally.** No uploads; models are downloaded once and pinned by SHA-256 in `src/Models.cs`.
+- **Test on disposable data only**, never on a real archive.
+- The version lives in `Cargo.toml` (and `Cargo.lock`); `build.ps1` stamps it into the engine. Don't hand-edit `src/AssemblyInfo.cs` versions.
+- Mark invented/sample values as placeholders and ask the user for real ones.
+- After each change, keep `todo.md`, `changelog.md` and `decisions.md` current.
+
+## How to run
+- Build desktop + engine: `.\build.ps1` → `bitburrow.exe` + `BitBurrow.Engine.exe` (needs the Rust toolchain with cached crates — it builds `--offline` — and .NET Framework 4 `csc`). Keep `Models\` beside the exe.
+- Engine tests: `.\build.ps1 -Tests` (builds and runs `Tests.exe`; fixtures in `tests/`).
+- Engine only: `.\build.ps1 -EngineOnly`. Legacy WPF app: `.\build.ps1 -Legacy` → `bitburrow-legacy.exe`.
+- Portable launcher build: `scripts\launcher-build.ps1 [-DownloadModels]`, then `scripts\launcher-package.ps1` (see `deployment.md`).
+
+## Analysis rules
+- Source of truth for data: the destination's `.bitburrow\catalog.sqlite` (see `database-model.md`).
+- Ignore when analyzing: `target/`, `dist/`, `dist-launcher/`, `Models/`, `design/` and `desktop-review/` (mockups), `tests/*-renders/`.
+- Changelog prefix: none (single folder, one line per change).

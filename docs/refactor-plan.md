@@ -1,6 +1,6 @@
 # BitBurrow refactor 1 — Organize first, back up safely
 
-Session record for 13 December 2026. This is the product brief for the next Windows preview. The [interactive Workspace Preview 3](design/Workspace-Preview-3.html) is the current design reference. It uses sample files. Its behavior does not establish that the Windows app implements these features.
+Session record for 13 December 2026. This is the product brief for the next Windows preview. The [interactive Workspace Preview 3](../design/Workspace-Preview-3.html) is the current design reference. It uses sample files. Its behavior does not establish that the Windows app implements these features.
 
 ## Standard desktop build · 14 December 2026
 

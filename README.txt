@@ -38,7 +38,7 @@ The first desktop build preserves the previous executable as bitburrow-before-eg
 
 ----------------------------------------------------------------------
 Legacy documentation for BitBurrow 2.7 Preview 1   /   Windows x64
-Read ORGANIZE.md for the new features, release limits and recovery steps.
+Read docs\ORGANIZE.md for the new features, release limits and recovery steps.
 
 Use the top tabs during a scan. The active source and destination stay fixed until the job finishes. Archive groups copies by original folder. Organize shows indexed source folders and virtual collections. Select a source folder to select its indexed contents.
 

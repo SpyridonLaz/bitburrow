@@ -1,0 +1,29 @@
+# BitBurrow
+
+Local, one-way backup and file organization for Windows: verified copies, categories, a review queue and a searchable catalog.
+
+## Goal
+Archive personal files to an external drive without ever losing an original, then find them again by date, type, subject or tag.
+**Success looks like:** every accepted file has exactly one verified physical copy under `.bitburrow\Backup`, nothing was deleted, and any file can be found from the catalog in seconds.
+
+## Who it's for
+One person (the owner) backing up a personal Windows PC — photos, videos, documents, installers — to an external HDD. Distributed through the owner's App Suite Launcher.
+
+## Scope
+| Item | What it does | Priority |
+|---|---|---|
+| Collect files | Pick source folders (or the destination itself) and scan them | must |
+| Backup | Copy new/changed files into `.bitburrow\Backup\<category>`, verify SHA-256, keep originals | must |
+| Classification | Local ONNX models flag Explicit and Motorcycles; uncertain items go to review | must |
+| Review queue | Decide on uncertain media, scans, IDs, contracts and duplicates; decisions remembered by source + SHA-256 | must |
+| Collections | Default (source hierarchy) and custom virtual collections, aliases, tags | must |
+| Catalog search & timeline | Search by date, path, filename, tag; ten-year photo/video timeline | must |
+| Storage analytics | 14-day transfer chart, backup type distribution | should |
+| Monitoring | Rescan when sources change while the app is open | should |
+| Copy to… | Export a verified independent copy of a selection | should |
+| Physical organization / migration | Apply a virtual structure to real files | later — locked (`../docs/BitBurrow_PLAN.md`) |
+
+**Out of scope:** cloud sync, encryption of the catalog, deleting originals automatically.
+
+## Status
+Version 0.3.0 — Rust + egui desktop over the C# engine; first public release on GitHub (`SpyridonLaz/bitburrow`) and listed in the App Suite Launcher catalog. Earlier history: WPF previews 2.5–2.7 (see `../docs/`).
