@@ -1,0 +1,237 @@
+OK A01 scan records identity without backing up content
+OK A04 exact branch boundaries
+OK A02 coexisting manual, tag and type memberships
+OK A01 virtual changes preserve the original
+OK A01 atomic virtual undo
+OK A01 atomic virtual redo
+OK A01 branch rename carries children without moving originals
+OK A01 undo branch rename
+OK A01 recursive branch rename refused
+OK A20 catalog snapshot reopens independently with registry and edits
+OK A04 dry run selects only requested branch without creating targets
+OK A05 all competing paths reported
+OK A04 exported dry run marked non-executable with a fingerprint
+OK A24 no unearned independent recovery claim
+OK A03 rescan after rename preserves ID and overrides
+OK A12 same-length edit invalidates original fingerprint
+OK A19 no fabricated versions after unobserved edits
+OK A21 unavailable source remains registered
+OK A03 content update retains identity
+OK A13 existing destination detected and preserved
+OK A29 case-insensitive destination collision
+OK A29 unsafe path rejected: 
+OK A29 unsafe path rejected: ..
+OK A29 unsafe path rejected: ../escape
+OK A29 unsafe path rejected: A//B
+OK A29 unsafe path rejected: F:/x
+OK A29 unsafe path rejected: a./b
+OK A29 unsafe path rejected: A/CON.txt
+OK A29 unsafe path rejected: x/.bitburrow
+OK A29 unsafe path rejected: NUL
+OK A29 unsafe path rejected: a?b
+OK A29 unsafe path rejected: bbbbbbbbbbbbbbbb
+OK A06 project marker triggers review
+OK A08 movie and companion file detection
+OK A08 explicit bundle excludes unrelated neighbor
+OK A08 restored bundle includes only its members
+OK A30 outer protection takes precedence
+OK A07 protected image extraction blocked
+OK A09 stale folder capture refused before rescan
+OK A09 new descendants inherit protection
+OK A30 removing outer protection preserves inner
+OK A06 unprotect can be undone
+OK A06 nested relative paths and empty directories restored
+OK A16 group restore never merges an occupied target
+OK A10 missing last group member blocks publication
+OK A10 incomplete restore leaves originals intact and staged operation discoverable
+OK A18 deduplicated verified baseline
+OK A14 simulated interruption after publication
+OK A14 reconciles matching published version idempotently
+OK A12 stale capture refused
+OK A16 occupied restore path refused
+OK A17 restore preserves external edits
+OK A18 restored bytes match with both versions retained
+OK A18 restored content is independent of historical bytes
+OK A11 staged digest mismatch blocked
+OK A15 failed staging is discoverable without source loss
+OK A11 damaged snapshot refused before restore
+OK A11 damaged snapshot produced no target
+OK A15 journal survives catalog reopen
+OK A20 source and version mapping can be read independently of the catalog
+OK A20 lost version metadata fixture has no catalog fallback
+OK A20 manifest restores previous bytes without capture rows or source mutation
+OK A26 manifest traversal rejected in sha256
+OK A26 manifest traversal rejected in object
+OK A26 copied manifest outside repository rejected
+OK A15 resume publishes verified stage and completes journal
+OK A15 resume rejects damaged job
+OK A15 failed resume preserves target state for damaged
+OK A15 resume rejects occupied job
+OK A15 failed resume preserves target state for occupied
+OK changed content reevaluated after exclusion
+OK reverted excluded content hides earlier visible revision
+OK trial executor refuses non-sandbox root
+OK A04 trial moves selected item and retains other memberships
+OK A16 inverse transaction restores original
+OK A16 inverse of undo replays migration
+OK A15 staged trial keeps a verified quarantine copy
+OK A16 staged undo retains quarantine
+OK A12 stale migration refused
+OK A12 stale source untouched
+OK A16 undo blocked when source reoccupied
+OK A16 both files survive undo conflict
+OK A17 edited destination blocks undo
+OK A17 external edit preserved
+OK A07 protection added after preview blocks migration
+OK A13 late target cannot be overwritten
+OK A13 source and late target remain intact
+OK A11 staged corruption blocks publish
+OK A11 no original loss after corruption
+OK A12 last-moment change blocks quarantine
+OK A12 both versions retained after changed source
+OK A14 simulated interruption after rename
+OK A14 database commit deliberately absent after rename
+OK A15 simulated disconnect after stage
+OK A15 interruption leaves source intact
+OK A14 catalog reopen and idempotent reconciliation after rename
+OK A15 reopened partial job needs review
+OK A23 A30 group lease blocks nested children and permits unrelated work
+OK embedded WPF window
+OK backup coverage is default overview
+OK overview switches to progress while fixture scan is held
+OK completed scan returns to coverage
+OK A01 Scan only button creates no backup payload
+OK organizer opens inline from main window
+OK A01 organizer loads embedded XAML, index, auto-selection and actions
+OK A03 organizer adds tag
+OK A01 organizer reverses virtual edit
+OK A01 organizer repeats virtual edit
+OK physical source tree alongside collections
+OK Locate selects the original containing folder and file
+OK Favorites links the indexed member without modifying its source
+OK Locate follows a favorite back to its physical file
+OK A05 competing dry-run routes appear in organizer without writing files
+OK return to workspace from organizer
+OK GUI scan to review
+OK filename search hides unmatched files
+OK case insensitive filename search
+OK explicit reason shortcut
+OK clear combined filters
+OK collapse preview
+OK restore preview
+OK collapse dashboard for more file space
+OK GUI review to copy
+OK selected image preview, details and transfer history
+OK clear stale preview on deselection
+OK inline archive links copied file to original path
+OK inline archive selects recovery version with correct path and SHA-256
+OK ordinary backups appear in Activity
+OK upgrade measures previous copies without inventing transfer dates
+OK all four overviews available during scan
+OK switch overview while scan is active 1
+OK switch overview while scan is active 2
+OK switch overview while scan is active 3
+OK switch overview while scan is active 0
+OK all six grouping modes available during scan
+OK changing grouping preserves live scan rows 1
+OK changing grouping preserves live scan rows 2
+OK changing grouping preserves live scan rows 3
+OK changing grouping preserves live scan rows 4
+OK changing grouping preserves live scan rows 5
+OK changing grouping preserves live scan rows 0
+OK Schedule enabled during active scan
+OK Schedule opens inside the main window
+OK Schedule preserves scan state when returning to workspace
+OK Drive enabled during active scan
+OK Drive opens inside the main window
+OK Drive preserves scan state when returning to workspace
+OK Activity enabled during active scan
+OK Activity opens inside the main window
+OK Activity preserves scan state when returning to workspace
+OK BrowseIndex enabled during active scan
+OK BrowseIndex opens inside the main window
+OK BrowseIndex preserves scan state when returning to workspace
+OK Help enabled during active scan
+OK Help opens inside the main window
+OK Help preserves scan state when returning to workspace
+OK Organize enabled during active scan
+OK Organize opens inside the main window
+OK Organize preserves scan state when returning to workspace
+OK same row protected while saving
+OK independent approval commits before scan or other review finishes
+OK skip persists during active scan
+OK second click cannot reroute the same item
+OK all decisions committed while scanner holds catalog
+OK scan resumes with accurate remaining reviews
+OK live decisions survive repeat run
+OK stop waits for submitted decisions
+OK approval finishes after scan cancellation
+OK concurrent filename allocation completes
+OK literal and generated numbered filenames never overwrite each other
+OK stale manual choice cannot duplicate a committed version
+OK parallel copies counted once and verification excluded from transfers
+OK one catalog record per committed version
+OK tray hide, restore and exit menu
+OK Unicode path and verified copy
+OK repeat run skips
+OK edits retain old copy
+OK source deletion retains backup
+OK duplicate linked to original
+OK skip remembered
+OK document content review
+OK changed pending file blocked
+OK approval persists
+OK changed target detected
+OK repair preserves existing file
+OK nested roots rejected
+OK cancel cleans partial copies
+OK explicit takes priority
+OK uncertain match held
+OK motorcycles and dual tags
+OK flattened source-first paths with collisions
+OK new motorcycle tags and legacy explicit exclusion
+OK repeat retains category
+OK old catalog imported without moving it
+OK stable drive ID
+OK drive profile round trip
+OK relative drive source follows remount
+OK dry run creates no payload
+OK loose files and ordinary Backup and Index folders included
+OK repeat ignores all generated content
+OK catalog integrity verification
+OK unregister retains all copies
+OK Explorer background command quoting
+OK offline guide embedded
+OK two daily local time slots
+OK saved job due on schedule
+OK scheduled backup through real engine
+OK same slot suppressed after restart
+OK reject wrong destination identity
+OK watch, notification and privacy settings round trip: True
+OK watch, notification and privacy settings round trip: False
+OK coverage separates copied, pending and held files
+OK type totals include only copied bytes
+OK reason statistics use recorded routing
+OK automatic and manual tags overlap without double-counting repeated labels
+OK status identifies backed-up latest version
+OK source statistics identify the original root
+OK extension statistics normalize case
+OK older backup versions exclude later manual tags
+OK watch reports nested source addition
+OK watch reports source edits
+OK watch reports rename with previous path
+OK watch reports source removal
+OK watch ignores managed repositories and staging files
+OK thumbnail decoded
+OK missing weights hold media
+OK end-to-end explicit fixture routing Copied • Explicit
+OK archive excludes explicit media
+OK timeline and people index
+OK fixture • image inference 
+OK fixture • object, face and OCR pipeline 
+OK OCR content review Possible ID or contract
+OK synthetic video created
+OK skip current video and continue
+OK skip only for this run
+OK fixture • video sampling 
+236 checks passed. Optional symbolic-link export unavailable due to Windows permissions.

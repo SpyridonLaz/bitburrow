@@ -1,0 +1,69 @@
+# Publishes a launcher-ready release: <id>-<version>-win-x64.zip + SHA256SUMS.txt.
+# Added by the launcher-ready skill. Contract: app-suite-launcher/docs/app-contract.md
+name: Launcher release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write # create the release and upload its files
+
+env:
+  APP_ID: bitburrow
+  APP_EXE: bitburrow.exe
+  BUILD_OUTPUT: target/launcher
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # The tag reaches scripts only through env (TAG, VERSION), never pasted into script text.
+      - name: Version from tag
+        id: version
+        shell: pwsh
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          $version = $env:TAG -replace '^[vV]', ''
+          $num = '(0|[1-9][0-9]*)'; $pre = "($num|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+          if ($version -cnotmatch "^$num\.$num\.$num(-$pre(\.$pre)*)?$") { throw "Tag '$env:TAG' is not plain SemVer (e.g. v1.2.0, v1.2.0-beta.1)" }
+          "value=$version" >> $env:GITHUB_OUTPUT
+
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Check the tag matches the app's version
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $appVersion = (cargo metadata --format-version 1 --no-deps --locked | ConvertFrom-Json).packages[0].version
+          if ($LASTEXITCODE -or $appVersion -cne $env:VERSION) { throw "Tag says $env:VERSION but the app says $appVersion" }
+
+      - name: Build
+        shell: pwsh
+        run: |
+          cargo fetch --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Cargo fetch failed.' }
+          ./scripts/launcher-build.ps1 -DownloadModels
+
+      - name: Package
+        shell: pwsh
+        env:
+          VERSION: ${{ steps.version.outputs.value }}
+        run: ./scripts/launcher-package.ps1 -Id $env:APP_ID -Version $env:VERSION -SourceDir $env:BUILD_OUTPUT -Exe $env:APP_EXE -OutDir dist-launcher
+
+      - name: Publish release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+          VERSION: ${{ steps.version.outputs.value }}
+        run: |
+          $files = @("dist-launcher/$env:APP_ID-$env:VERSION-win-x64.zip", 'dist-launcher/SHA256SUMS.txt')
+          $flags = @('--title', $env:TAG, '--verify-tag', '--generate-notes')
+          if ($env:VERSION -match '-') { $flags += '--prerelease' }
+          gh release create $env:TAG @files @flags

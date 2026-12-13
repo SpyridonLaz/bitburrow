@@ -1,0 +1,505 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BitBurrow 2.5 • Interactive walkthrough</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#e6eeed;color:#173338;font:14px/1.45 "Segoe UI",system-ui,sans-serif}
+header{background:#113739;color:white;padding:18px 4%;display:flex;align-items:center;gap:14px}
+header{flex-wrap:wrap}header b{font-size:19px}header span{color:#a7d7c8}header button{margin-left:auto;background:#244b4b;color:white;border-color:#48716d}
+button,input,select{font:inherit;color:inherit;background:white;border:1px solid #ccd9d9;padding:8px 13px;border-radius:6px;min-width:0}
+button{font-weight:600;cursor:pointer;transition:background .15s}button:hover:enabled{background:#e2f5ee;color:#095845;border-color:#68ae9b}button:disabled{opacity:.42;cursor:default}
+.primary{color:white;background:#087866;border-color:#087866}.primary:hover:enabled{background:#095d51;color:white}
+main{max-width:1550px;margin:auto;padding:28px 3% 40px}
+.layout{display:grid;grid-template-columns:minmax(0,1fr) 292px;gap:22px;align-items:start}
+.window,dialog{background:#f3f6f6;border:1px solid #b6c8c8;border-radius:12px;box-shadow:0 12px 35px #0e34351a;overflow:hidden}
+.title{display:flex;align-items:center;gap:10px;padding:10px 16px;font-size:12px;background:#e8eded;color:#354b50;border-bottom:1px solid #d5dfdf}
+.title span:last-child{margin-left:auto}.title button{margin-left:auto;padding:2px 10px;background:transparent;border:none;font-size:18px}
+.body{padding:18px 22px}.row{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.logo{width:37px;height:37px;display:grid;place-content:center;background:#113e3c;color:#91efca;border-radius:10px}
+h1,h2,h3,p{margin:0}h1{font-size:25px;letter-spacing:-.7px}h2{font-size:22px;line-height:1.2;letter-spacing:-.4px}h3{font-size:16px}
+.push{margin-left:auto}small,.muted{color:#50696c;font-size:12px}
+.card{background:white;border:1px solid #d9e3e3;border-radius:10px;overflow:hidden}
+#folders{display:grid;grid-template-columns:auto 1fr auto;align-items:center;gap:9px 14px;padding:16px;margin-top:16px}
+#folders label{font-weight:600}#folders input{border-radius:3px;background:#fbfcfc;width:100%}
+.full{grid-column:1/-1}.full select{padding:6px}
+#status{padding:13px 1px;font-size:13px}#counts{font-weight:600;color:#116656}
+.track{height:3px;background:#dfe9e8}.track div{height:100%;background:#148f75;transition:width .25s}
+.tabs{display:flex;padding:0 8px;overflow:auto}.tabs button{border:0;border-bottom:3px solid transparent;white-space:nowrap;border-radius:0;padding:12px;color:#51696e;font-weight:400}.tabs .active{border-color:#087866;color:#006551;font-weight:600}
+.scroll{overflow:auto;max-height:300px;min-height:235px}
+table{width:100%;border-collapse:collapse;font-size:13px;text-align:left}
+th{background:#edf3f3;position:sticky;top:0;z-index:1;font-size:12px;color:#4a6368}
+td,th{padding:9px 12px;border-bottom:1px solid #e8efef;white-space:nowrap}tbody tr{cursor:pointer}tbody tr:hover{background:#eff9f6}.selected{background:#daf1eb!important}
+.file{display:inline-block;width:10px;height:13px;margin-right:8px;vertical-align:-2px;border-radius:2px;background:#7098b3;clip-path:polygon(0 0,65% 0,100% 30%,100% 100%,0 100%)}
+.Videos{background:#9e80c8}.Documents{background:#cb8b55}.Software{background:#71808a}.Generic{background:#8c9b8a}
+.Review,.Error{color:#985010}.Copied,.Verified{color:#067359}
+.bottom{padding:13px;background:#f8fafa;border-top:1px solid #e1e9e9}.path{overflow-wrap:anywhere;font-size:13px;color:#44616a;margin-bottom:12px}
+.bottom button{font-size:13px;padding:8px 10px}
+aside{display:grid;gap:14px}aside section{padding:19px}aside p,dialog p{margin:10px 0;color:#465f64;line-height:1.6}
+.eyebrow{font-size:11px;letter-spacing:1.5px;font-weight:700;color:#087866;margin-bottom:10px}
+.guide{background:#143f40;color:white;border-radius:12px}.guide p{color:#d1e6e2}.guide .eyebrow{color:#9ce7cb}.guide button{background:#a6f0d2;border:none;color:#104338;width:100%}
+.step{display:flex;align-items:center;gap:9px;padding:6px 0;color:#99bdb9;font-size:13px}.step i{font-style:normal;display:grid;place-items:center;width:22px;height:22px;border:1px solid #668a88;border-radius:50%}.step.now{color:white;font-weight:600}.step.now i{background:#a6f0d2;color:#123e39}
+#steps{margin:12px 0}
+.rule{margin-top:14px;padding-top:12px;border-top:1px solid #dfe9e9}
+details{border-top:1px solid #dce5e4;padding:12px 0;font-size:13px}summary{cursor:pointer;font-weight:600}details:last-child{padding-bottom:0}
+dialog{padding:0;width:min(760px,96vw);max-height:92vh;overflow:auto;color:inherit}dialog::backdrop{background:#092b3266;backdrop-filter:blur(2px)}
+dialog .body{background:white}dialog .title{font-weight:600}
+.choice{display:block;width:100%;margin:8px 0;text-align:left;padding:13px}
+.notice{padding:12px;background:#eaf5f1;border-radius:8px;margin:12px 0;color:#17594c}
+.scale{height:9px;border-radius:5px;background:linear-gradient(to right,#26987c 20%,#e0ad4a 20% 90%,#a15e79 90%)}
+input[type=range]{width:100%;accent-color:#087866;padding:0}
+#timeline{height:52px;background:#eff4f4;position:relative;margin:15px 0;border-radius:5px;overflow:hidden}
+#timeline i{position:absolute;height:100%;width:2px;background:#147968}
+#timeline b{position:absolute;left:40%;width:6.6667%;height:100%;background:#eab667}
+#timeline i.hit{background:#92284e;width:4px}
+#archiveRows{max-height:40vh;min-height:120px}.footer{margin-top:12px;font-size:12px;color:#52686a}
+@media(max-width:1180px){.layout{grid-template-columns:1fr}aside{grid-template-columns:repeat(2,1fr)}aside .guide{grid-column:1/-1}#steps{display:flex;gap:12px;flex-wrap:wrap}.guide button{width:auto}aside{order:-1}aside section:not(.guide){display:none}.guide{display:grid;grid-template-columns:1fr auto;align-items:center;gap:6px}.guide p,.guide .eyebrow{margin:0}.guide h2,.guide p{grid-column:1}.guide button{grid-column:2;grid-row:2/4}#steps{display:none}}
+@media(max-width:690px){main{padding:12px 7px}.layout{gap:12px}header{padding:12px}header b{font-size:15px}header span,.optional{display:none}.body,aside section{padding:12px}#folders{grid-template-columns:minmax(0,1fr) auto;gap:6px;padding:10px}#folders label{grid-column:1/-1}.guide{display:block}.guide button{margin-top:9px}button,input,select{font-size:12px;padding:8px}.push{margin-left:0}h2{font-size:18px}h1{font-size:21px}.scroll{max-height:250px}td,th{padding:8px}.bottom button{font-size:12px}.row{gap:6px}}
+
+.thumb{width:156px;max-width:42%;cursor:zoom-in;border-radius:6px;vertical-align:middle}
+#viewer canvas{width:100%;border-radius:8px}
+#viewer{width:min(720px,94vw)}
+#videoBar{background:#e2f5ee;padding:10px;border-radius:8px;margin:12px 0}
+#videoBar[hidden]{display:none}
+.previewLine{display:flex;align-items:center;gap:14px;margin-bottom:12px}
+#skipNow{flex:none}
+
+.pill{display:inline-block;border-radius:20px;padding:3px 9px;color:white;font-size:12px;font-weight:600;white-space:nowrap}
+.split{display:flex;align-items:stretch;min-width:0}
+.split .scroll{flex:1;min-width:0}
+.side{width:30%;display:flex;align-items:center;background:#edf3f3;border-left:4px solid #d5e0df;padding:6px}
+.side[hidden]{display:none}
+.side canvas{width:100%;max-width:none}
+.legend{position:relative}
+.legendBox{display:none;position:absolute;right:0;top:100%;padding:12px;background:white;border:1px solid #d5e0df;border-radius:10px;box-shadow:0 6px 25px #1235;z-index:6;width:220px;gap:6px;flex-wrap:wrap}
+.legend:hover .legendBox,.legend:focus-within .legendBox{display:flex}
+.tools{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:6px;flex-wrap:wrap}
+.tools .tabs{margin-right:auto;max-width:100%}
+.tools button{font-size:12px;padding:6px 9px}
+.split td,.split th{padding:9px 7px}
+body{background:#e8eef4;color:#172e42;font-size:13px}
+header{background:#fff;color:#122a3a;padding:10px 2%;gap:8px}header span{color:#567087;margin-right:auto}header button{background:white;border-color:#cddae4;color:#22405c;margin:0}
+main{padding:14px 1.5%}.layout{gap:14px}.window{background:#f4f7fa;border-color:#d6dfe5;box-shadow:none}.window,.card,button,input,select,.pill,.side canvas{border-radius:0}
+.body{padding:15px}.mast{background:#122a3a;color:white;padding:0 16px}.mast b{font-size:18px;margin-right:10px}.mast strong{background:#254457;padding:14px;border-bottom:3px solid #73dfc6}.mast button{background:transparent;color:#dae6ef;border:0}.mast small{color:#88ebd5}
+h1{font-size:21px}button,input,select{padding:6px 10px}.primary{background:#065ba7;border-color:#065ba7}
+@media(min-width:850px){#folders{grid-template-columns:auto 1fr auto auto 1fr auto;gap:8px}}
+#folders{padding:0;background:transparent;border:0;margin:10px 0}
+.charts{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin:12px 0}.charts[hidden]{display:none}.charts section{padding:11px 15px}
+#hist{display:flex;align-items:end;gap:2%;height:78px;background:repeating-linear-gradient(#e0e9ef 0 1px,transparent 1px 25%);margin:9px 0 4px;border-bottom:1px solid #d6dfe5}
+#hist i{flex:1;background:#287db5}#hist i:hover{background:#0d5084}
+#kinds .row{margin-top:5px}.meter{background:#dfe8ef;height:7px;margin-top:3px}.meter i{height:100%;display:block;background:#1970b4}
+#explicitOnly{color:#a62339;border-color:#dba7af}#filters{gap:7px}#status{padding:7px 0}
+.tabs .active{border-color:#096bb1;color:#065ba7}.selected{background:#dfeffe!important}
+.window .side{background:white;padding:12px;border-left:1px solid #d6dfe5;min-width:220px}
+.previewLine{display:grid;gap:6px;width:100%;min-width:0;margin:0;overflow-wrap:anywhere}.previewLine .path{font-size:12px;margin:0;white-space:pre-line}.previewLine canvas{margin:4px 0}
+.window .scroll{max-height:354px}.bottom{background:white}.window .side #show{width:100%;margin-top:4px}
+@media(max-width:850px){.charts{grid-template-columns:1fr}.split{flex-direction:column}.window .side,.side{width:100%;border:0;border-top:1px solid #d6dfe5}.previewLine canvas{max-height:160px;object-fit:contain}.mast{gap:4px}.mast small{display:none}.window .scroll{min-height:145px}}
+</style><link rel="icon" href="data:image/x-icon;base64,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"></head>
+<body>
+<header><b>BitBurrow</b><span> / &nbsp; Interactive walkthrough</span><button onclick="manual()">Full guide</button><button onclick="driveDemo()">Try Back up here</button><button onclick="lab()">Detection lab</button><button onclick="resetDemo()">↻ Reset demo</button></header>
+<details style="margin:12px auto;max-width:1180px;padding:14px;background:white;border:1px solid #ccdbe4" open>
+<summary style="cursor:pointer;font-weight:bold">BitBurrow 2.7 Preview 1 · Start with a scan</summary><p>Use the top tabs during a scan. The active source and destination stay fixed until the job finishes. Archive groups copies by original folder. Organize shows indexed source folders and virtual collections. Select a source folder to select its indexed contents.
+
+In Sources &amp; schedules, choose both folders, check Monitor file changes while open and click Save pair. Scheduling is independent. Activity lists up to 500 recent changes for this session. Tray alerts hide filenames by default. Windows can suppress notifications or miss events during bursts. Run a scan to reconcile changes. Monitoring alone does not copy files.
+
+In Workspace, choose Backup coverage, Recent changes, Scan progress or Transfer history on the left. Scan progress opens automatically until you choose a view. Use Group by on the right to compare sizes by type, reason, tag, status, source folder or extension. Coverage reflects catalog records. Verify important copies before relying on them.</p>
+<p>Choose a source and a separate backup folder, then open <b>Scan progress</b> and select <b>Scan only</b> and <b>Organize</b>. Scanning saves an index. The originals stay in place. The interactive demo below covers the existing backup workflow.</p>
+<p>Select files and type a path such as <b>Personal/Trips</b>. Choose <b>Include</b> to add them to this branch. Enter a tag next to <b>Add tag</b>. <b>Match tag or type</b> adds a dynamic rule to the typed branch. Undo and redo affect virtual edits only.</p>
+<p>Protect folders with <b>Treat folder as single item</b>. Use <b>Bundle selection</b> for related files in a shared folder. Choose a destination to preview routes and conflicts. <b>Apply is disabled</b> while physical migration tests are incomplete.</p>
+<p>To save bytes, choose <b>Capture version</b> or <b>Capture group</b>. Restore to a new name under <b>Recovery</b>. Use <b>Open file manifest</b> if a version record is missing. Under <b>Inspect unfinished copies</b>, you can recheck and resume a verified single-file copy. Keep an independent backup on a different physical device. Save structure captures repository metadata only.</p>
+</details><main><div class="layout"><div class="window">
+<div class="row mast"><b>&#9672; &nbsp; BitBurrow</b><strong>Workspace</strong><button id="archive" onclick="browse()">Archive</button><button onclick="driveDemo()">Drive &amp; Explorer</button><button onclick="manual()">Help</button><small class="push">DEMO DATA</small></div>
+<div class="body">
+<div class="row"><h1>Drive analytics</h1><button id="fold" aria-expanded="true" title="Collapse analytics">&#x2303;</button><small class="push" id="modelState"></small><button id="models" onclick="setup()">Check models</button><label for="interval">Video sampling</label><select id="interval" onchange="render()"><option value="1">Every 1 sec</option><option value="5" selected>Every 5 sec</option><option value="15">Every 15 sec</option></select><button class="primary push" id="run" onclick="run()">Start backup</button></div>
+<div class="card" id="folders">
+<label for="source">Source</label><input id="source" readonly><button onclick="pick('source')">Browse…</button>
+<label for="dest">Backup folder</label><input id="dest" readonly><button onclick="pick('dest')">Browse…</button>
+</div>
+<div class="charts" id="charts">
+<section class="card"><div class="row"><b>Transfer history</b><small id="moved" class="push"></small></div><div id="hist"></div><div class="row"><small>13 days ago</small><small class="push">Today</small></div></section>
+<section class="card"><div class="row"><b id="disk"></b><small id="capacity" class="push"></small></div><div id="kinds"></div></section>
+</div>
+<div class="row" id="filters">
+<input id="searchBox" placeholder="Search filenames" type="search" aria-label="Search filenames">
+<select id="reasonBox" aria-label="Filter reason"><option value="">All reasons</option><option>Explicit</option><option>Possible explicit</option><option>Motorcycles</option><option>ID or contract</option><option>Duplicate</option><option>Scan incomplete</option><option>Images</option><option>Videos</option><option>Documents</option><option>Software</option><option>Generic</option><option>Skipped</option><option>Excluded</option><option>Error</option></select>
+<button id="explicitOnly">Explicit</button><button id="clearFilters">Clear</button><small class="push" id="matches"></small></div>
+<div id="videoBar" hidden class="row"><strong id="videoName"></strong><small>Skip for this run only</small><button class="push" id="skipNow">Skip current file</button></div><div class="row" id="status" aria-live="polite"><span id="message"></span><span class="push" id="counts"></span></div>
+<div class="card"><div class="track"><div id="progress"></div></div><div class="tabs" id="tabs"></div>
+<div class="scroll" id="list"><table><thead><tr><th>Filename</th><th>Status</th><th>Reason</th><th>Size</th><th>Tags</th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="bottom"><div class="previewLine"><div class="row"><b>File details</b><small class="push" id="fileStatus"></small></div><canvas class="thumb" id="thumb" width="640" height="360"></canvas><b id="fileTitle"></b><small id="fileMeta"></small><div class="path" id="detail"></div><small>Double-click or press Enter to open.</small></div><div class="row">
+<button id="show" onclick="explore()">Show in folder</button><button class="decision push" onclick="decide('Skip')">Exclude</button><button class="decision" onclick="decide('Type')">Copy by type</button><button class="decision" onclick="decide('Motorcycles')">Copy to Motorcycles</button><button class="decision primary" onclick="decide('Explicit')">Copy to Explicit</button>
+</div></div></div>
+<div class="footer">Demo data only. This page never reads your drive, runs AI, downloads models or copies files. Reset or reload to start over.</div>
+</div></div>
+<aside><section class="guide"><div class="eyebrow">GUIDED DEMO</div><h2 id="heading"></h2><p id="hint"></p><div id="steps"></div><button id="next"></button></section>
+<section class="card"><div class="eyebrow">SELECTED FILE</div><h3 id="filename"></h3><p id="why"></p><button onclick="lab()">Explore the scores →</button></section>
+<section class="card"><h3 style="margin-bottom:10px">Under the hood</h3>
+<details><summary>What stays offline?</summary><p>The desktop app downloads two models during setup. Windows ML runs them on your CPU. OCR, face detection and the SQLite catalog also stay local. The Explicit folder is unencrypted.</p></details>
+<details><summary>What uses the most CPU?</summary><p>Each sampled frame can trigger two model runs and face detection. A shorter interval increases the work. Repeat backups still read files for SHA-256 verification. Demo speed has no relation to your PC’s speed.</p></details>
+<details><summary>How do I restore a file?</summary><p>Find the archived file with Show in folder, then copy it back in Windows Explorer. The app preserves earlier versions with numbered suffixes when the same name has new content.</p></details>
+</section></aside>
+</div></main>
+<dialog id="modal" aria-labelledby="modalName"><div class="title"><span id="modalName"></span><button aria-label="Close" onclick="closeModal()">×</button></div><div class="body" id="panel"></div></dialog>
+<dialog id="viewer"><div class="title">Demo viewer<button onclick="$('viewer').close()">×</button></div><div class="body"><canvas id="large" width="640" height="360"></canvas><p id="caption"></p></div></dialog>
+<template id="docs">
+<h2>Using BitBurrow</h2>
+<p>This guide runs a fictional example in your browser. The desktop app performs the actual operations. The demo never edits the registry or accesses your files.</p>
+<button class="primary" onclick="driveDemo()">Try Back up here</button>
+<details open><summary>Drive analytics and file details</summary>
+<p>The 14-day chart shows bytes copied to this destination from version 2.5 onward. The bars on the right divide cataloged backup space by file type. Used and free space refer to the entire drive. The demo uses fictional values.</p><p>Click a file or move with the arrow keys to see its preview and paths. Drag the divider in Windows to resize the pane. Hide preview expands the table. The chevron beside Drive analytics collapses the charts.</p></details>
+<details open><summary>2.5 • Review during a backup</summary>
+<p>As soon as a file appears in Review, you can inspect, copy or skip it while the scan continues. In the demo try reviewing Beach.jpg while Ride.mp4 is being analyzed.</p>
+<p>The desktop app rechecks the selected file before saving. Processing locks that row until its decision finishes. Select other review items immediately. Stop ends the scan and lets submitted decisions finish. After Scan only, select a Ready or Review file to copy or exclude it.</p></details>
+<details><summary>2.4 • Schedules, tray and filters</summary>
+<p>Choose Source and Backup folder in the desktop app. Open Sources &amp; schedules, then Add / update pair. This enables twice-daily backup for that pair. The two local times default to 09:00 and 21:00. Save times applies to the whole list. Pause, resume, load or remove a pair here. Drive registrations in Drive &amp; Explorer are separate from automatic schedules.</p>
+<p>The close button hides the window. Double-click the tray icon to restore it. Right-click and choose Close BitBurrow to stop the background process. Start the app after Windows sign-in. Missed times are combined into one run when available. Disconnected jobs retry after five minutes. Select Load pair and Start backup for files awaiting a decision.</p>
+<p>Type part of a filename or extension and choose a reason. The Explicit tab includes assigned files and possible matches. Possible explicit narrows the tab to flagged matches. Clear resets the filter and tab. Group by Type shows the size of backups assigned to Explicit separately. The interactive walkthrough below illustrates a manual scan.</p></details>
+<details open><summary>1. Set up the Windows app</summary>
+<p>Extract the package to a permanent writable folder on your PC. Launch bitburrow.exe. Keep Models beside it if upgrading. Select Set up models to fetch both ONNX files, or Check models to test the local files. The app verifies the checksums and runs a test input. Review holds recognized media if detection fails.</p>
+<p>Open Drive &amp; Explorer and enable the current-user menu. If the Windows 11 compact menu omits it, use Show more options. Disable integration before moving or removing the executable, then re-enable it from the new location.</p></details>
+<details open><summary>2. Organize a mixed HDD in place</summary>
+<p>Open F: in Explorer, right-click empty space, then select BitBurrow → Back up here. This registers the current folder as a source and default destination, then starts scanning. In the app you can also choose the root under Drive &amp; Explorer and select Back up here.</p>
+<p>For a whole drive use its root. Choosing a subfolder limits the job to that subtree. Originals stay in place. Allow space for the copies. Losing the drive would lose both copies.</p>
+<div class="notice">F:&#92;.bitburrow&#92;catalog.sqlite — catalog, profiles and history<br>F:&#92;.bitburrow&#92;drive.id — stable destination ID<br>F:&#92;.bitburrow&#92;Backup&#92;Images — flattened photos<br>F:&#92;.bitburrow&#92;Backup&#92;Explicit — separate sensitive media<br>F:&#92;.bitburrow&#92;Index — optional link snapshots</div>
+<p>Ordinary folders named Backup or Index are scanned. The app excludes .bitburrow, .stillport, the recycle bin and System Volume Information. Reparse points and unavailable items may appear under Errors.</p></details>
+<details><summary>3. Back up folders from another drive</summary><p>Choose the backup root in Drive &amp; Explorer and click Initialize / set default. Right-click a source folder in Explorer and use BitBurrow → Add as backup source or Start backup. A Downloads source goes under .bitburrow&#92;Backup&#92;Downloads&#92; followed by its categories. The main window also accepts a single source and destination.</p><p>Save source registers the path and sample interval. Remove source unregisters the profile while retaining its files. Back up all runs registered profiles in sequence. Drive identity helps find the default backup when its letter changes. Sources on other drives use their saved absolute paths.</p></details>
+<details><summary>4. Scan, stop and review</summary><p>Open Scan progress for model setup, video sampling, Scan only, Start backup and Stop. Pause waits for the next safe checkpoint. Resume continues. Stop also works when paused. Scan only checks files without copying payloads. It can write history. Run Start backup to copy. Stop retains completed files. Skip current file applies only to this run. Folder status counts matching files and leaves excluded files out of the backup total. Exclude in Review records an exclusion for the current content and path.</p><p>Inspect a selected row in the right pane. Drag the divider to resize or hide the preview. Double-click or press Enter to open supported files. Programs and unknown types are selected in Explorer. All files shows nested folders. Select a folder to act on all matching Ready and Review files already listed beneath it, including subfolders. Click a column header to sort. Hover over Types/reasons for badge meanings and Status for the status legend. Uncertain items remain unbacked until approved. Copy by type, Motorcycles and Explicit are manual destination choices.</p></details>
+<details><summary>5. Detection, privacy and limitations</summary><p>Marqo scores images and sampled frames. Scores at or above 90% route to Explicit. Scores from 20% up to 90% require review. YOLOX routes motorcycles from 55%. Other review reasons can still hold a file. The app uses a large face as a selfie cue and two or more faces as a group cue. Sampling every 1, 5 or 15 seconds can miss short scenes. Classifications can be wrong.</p><p>Windows OCR uses installed English and Greek languages. Document screening includes up to three PDF pages, DOCX text and common text files. Files are identified by extension. ZIP contents and embedded media are outside this scan. Local folders and the catalog are unencrypted. Explicit copies stay outside the archive browser but can be seen in Explorer.</p><button onclick="lab()">Open detection lab</button></details>
+<details><summary>6. Repeats, archive, integrity and recovery</summary><p>SHA-256 verifies copied bytes. Repeat jobs recheck file contents. Different content at a taken name gets a numbered suffix. Deleting the source keeps the copy. Exact duplicates enter review. Verify checks cataloged copies against their recorded hashes. History shows managed jobs. A missing source can still have an archived copy.</p><p>Browse archive searches dates, paths and tags. Images use EXIF where available, otherwise the modification date. Toggle landscape adds or removes a tag. Rebuild index creates a new snapshot of relative symlinks on supported volumes with permission. Older snapshots are static. To restore, show the file in Explorer and copy it to the desired location.</p><p>The first use of an earlier .stillport catalog copies the database into .bitburrow when no new catalog exists. Close the older app first. Earlier physical copies stay at their recorded paths. Keep the entire backup root together.</p></details>
+<button onclick="closeModal()">Return to demo</button></template>
+<script>
+const $=id=>document.getElementById(id);
+const slash=String.fromCharCode(92);
+const join=(...parts)=>parts.join(slash);
+const sources=[join('C:','Users','Demo','Pictures','Athens'),join('D:','Camera','Weekend'),'F:'+slash];
+const destinations=[join('E:','BitBurrow Backup'),'F:'+slash];
+const data=[
+ ['Hymettus.jpg','Images','2025-11-18',3,2,''],
+ ['CB400-SF.jpg','Images','2026-04-04',2,96,''],
+ ['Rooftop.jpg','Images','2024-07-12',7,0,'Selfie, Group photo'],
+ ['Beach.jpg','Images','2023-08-03',46,0,''],
+ ['Private-001.jpg','Images','2025-01-21',97,72,''],
+ ['Ride.mp4','Videos','2026-05-01',6,81,''],
+ ['Apartment.pdf','Documents','2022-10-12',null,0,'','Possible ID or contract'],
+ ['Hymettus-copy.jpg','Images','2025-11-18',3,2,'','Exact duplicate of Hymettus.jpg'],
+ ['Concert.mp4','Videos','2020-03-01',9,0,'Group photo'],
+ ['Toolbox.exe','Software','2019-12-15',null,0,''],
+ ['Notes.zip','Generic','2015-03-08',null,0,''],
+ ['Unreadable.jpg','Images','2026-01-02',null,0,'','Scan incomplete • missing codec'],
+ ['Locked.txt','Documents','2026-02-01',null,0,'','File locked by another program']
+].map(([name,type,date,score,bike,tags,reason],id)=>({name,type,date,score,bike,tags,reason,id}));
+let source,dest,tab,selected,seen,phase,store,timer,checked,archiveSeen,removed;
+const saved=()=>store[dest]||(store[dest]={});
+const files=()=>data.filter(f=>!removed.has(f.id)&&(source!==1||[1,2,3,5,8].includes(f.id)));
+const key=f=>source+'-'+f.id;
+const pathOf=f=>source===2?sources[2]+(f.id%2?'Downloads'+slash:'')+f.name:join(sources[source],f.name);
+function route(score,bike){
+ if(score>=90)return 'Explicit';
+ if(score>=20)return 'Review';
+ return bike>=55?'Motorcycles':'Type';
+}
+function evaluate(f){
+ const previous=saved()[key(f)];
+ if(previous)return {...f,status:previous.folder==='Skip'?'Excluded':'Verified',reason:previous.folder,location:previous.location};
+ if(f.id===12)return {...f,status:'Error'};
+ const routeTo=route(f.score,f.bike);
+ if(f.reason||routeTo==='Review')return {...f,status:'Review',reason:f.reason||'Possible explicit content '+f.score+'%'};
+ return copy(f,routeTo);
+}
+function copy(f,choice){
+ const folder=choice==='Type'?f.type:choice;
+ const entry={...f,folder,location:choice==='Skip'?'':join(destinations[dest].replace(/\\$/,''),'.bitburrow','Backup',...(source===2&&dest===1?[]:[source===2?'F-drive':sources[source].split(slash).pop()]),folder,f.name)};
+ saved()[key(f)]=entry;
+ return {...entry,status:choice==='Skip'?'Excluded':'Copied',reason:folder};
+}
+let video=null;
+function paint(canvas,file){
+ canvas.hidden=!file;
+ if(!file)return;
+ const c=canvas.getContext('2d');
+ const rect=(x,y,w,h,fill)=>{c.fillStyle=fill;c.fillRect(x,y,w,h)};
+ const dot=(x,y,r,fill)=>{c.fillStyle=fill;c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill()};
+ const line=(points,fill,width)=>{
+ c.beginPath();points.forEach(([x,y])=>c.lineTo(x,y));
+ if(width){c.strokeStyle=fill;c.lineWidth=width;c.stroke()}else{c.fillStyle=fill;c.fill()}
+ };
+ const label=(text,y,size)=>{c.fillStyle='white';c.font='600 '+size+'px Segoe UI';c.textAlign='center';c.fillText(text,320,y)};
+ const sky=c.createLinearGradient(0,0,0,360);
+ sky.addColorStop(0,'#54889c');sky.addColorStop(0.7,'#f9c888');sky.addColorStop(1,'#fc9759');
+ rect(0,0,640,360,sky);dot(450,125,50,'#fff0bd');
+ line([[0,195],[145,96],[250,179],[350,115],[484,200],[600,130],[640,165],[640,360],[0,360]],'#517780');
+ line([[0,170],[255,243],[470,189],[640,238],[640,360],[0,360]],'#215357');
+ line([[0,322],[150,252],[407,305],[640,224],[640,360],[0,360]],'#143336');
+ if(file.id===3){rect(0,183,640,177,'#239fa8');line([[0,295],[350,260],[640,274],[640,360],[0,360]],'#ffe0b0')}
+ if(file.id===1||file.id===5){
+ rect(0,255,640,105,'#34414a');
+ for(const x of [180,447]){dot(x,247,70,'#14212a');dot(x,247,52,'#abb8bb');dot(x,247,42,'#394950')}
+ line([[180,247],[305,251],[390,156],[205,161],[305,251]],'#e78335',18);
+ line([[447,247],[376,111],[348,106]],'#182739',15);rect(162,134,115,22,'#1b2432');dot(322,156,40,'#cd5133');
+ }
+ if(file.id===2)for(const x of [136,320,500]){dot(x,361,115,'#102632');dot(x,213,64,'#102632')}
+ if(file.id===8){rect(0,0,640,360,'#251935');for(let i=0;i<5;i++)line([[60+i*120,0],[280,340],[420,340]],'rgba(202,121,255,.32)');for(let x=0;x<650;x+=36)dot(x,335,48,'#150f22')}
+ if(file.type==='Videos'){dot(320,180,51,'#0009');line([[307,155],[307,205],[346,180]],'white')}
+ if(file.id===4||file.id===11||file.id===12||file.type==='Generic'||file.type==='Software'){
+ rect(0,0,640,360,'#254247');label(file.id===4?'Private media':file.id===11?'Preview unavailable':file.id===12?'File locked':file.name,193,38);
+ }else if(file.id===6){
+ rect(0,0,640,360,'#aecac8');rect(180,18,280,330,'white');rect(206,52,166,19,'#34565b');
+ for(let i=0;i<10;i++)rect(206,99+i*19,i%3===0?160:225,6,'#a5bcbc');
+ }
+ canvas.title=file.name+' • Double-click to open';
+ canvas.ondblclick=()=>openDemo(file);
+}
+function openDemo(file){
+ paint($('large'),file);
+ $('large').ondblclick=null;
+ $('caption').textContent=file.name+' • '+file.date+' • Simulated preview. '+(file.type==='Videos'?'The desktop app opens your video player.':'');
+ $('viewer').showModal();
+}
+function bindRow(row,file,select){
+ row.tabIndex=0;
+ row.onfocus=row.onclick=()=>{
+ for(const sibling of row.parentNode.children)sibling.classList.toggle('selected',sibling===row);
+ select();
+ };
+ row.ondblclick=()=>openDemo(file);
+ row.onkeydown=e=>{
+ if(e.key==='Enter')openDemo(file);
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){
+ e.preventDefault();(e.key==='ArrowDown'?row.nextElementSibling:row.previousElementSibling)?.focus();
+ }
+ };
+}
+function resetDemo(){
+ video=null;
+ clearInterval(timer);closeModal();source=0;dest=0;checked=false;store={};archiveSeen=false;removed=new Set();$('interval').value='5';preview();
+}
+const mb=[4,5,3,7,8,710,2,4,836,24,64,5,1];
+function charts(){
+ const copies=Object.values(saved()).filter(f=>f.location);
+ const types=dest?[187,121,54]:[351,174,103];
+ for(const f of copies)types[f.type==='Videos'?0:f.type==='Images'?1:2]+=mb[f.id]/1024;
+ const used=types.reduce((a,b)=>a+b,0);
+ const days=[14,48,35,60,24,76,51,92,77,43,59,80,54,24].map(x=>dest?x/2:x);
+ days[13]+=copies.reduce((x,f)=>x+mb[f.id]/1024,0);
+ $('moved').textContent=days.reduce((a,b)=>a+b,0).toFixed(2)+' GB  \u00b7  Last 14 days';
+ $('hist').innerHTML=days.map((x,i)=>'<i title="'+(i===13?'Today':(13-i)+' days ago')+' - '+x.toFixed(2)+' GB" style="height:'+100*x/Math.max(...days)+'%"></i>').join('');
+ $('disk').textContent=destinations[dest].slice(0,2)+'  \u00b7  Backup by type';
+ $('capacity').textContent=used.toFixed(2)+' GB used of 1 TB';
+ $('kinds').innerHTML=types.map((x,i)=>'<div class="row"><small>'+['Videos','Images','Other files'][i]+'</small><small class="push">'+x.toFixed(2)+' GB</small></div><div class="meter"><i style="width:'+100*x/used+'%"></i></div>').join('');
+}
+$('fold').onclick=()=>{
+ const hidden=$('charts').hidden=!$('charts').hidden;
+ $('fold').textContent=hidden?'\u2304':'\u2303';
+ $('fold').title=hidden?'Expand analytics':'Collapse analytics';
+ $('fold').setAttribute('aria-expanded',!hidden);
+};
+$('searchBox').oninput=$('reasonBox').onchange=()=>changeTab(tab);
+$('clearFilters').onclick=()=>{$('searchBox').value=$('reasonBox').value='';changeTab('All files')};
+$('explicitOnly').onclick=()=>{$('reasonBox').value='Explicit';changeTab('All files')};
+function preview(){
+ $('searchBox').value=$('reasonBox').value='';
+ $('charts').hidden && $('fold').click();
+ phase='ready';tab='All files';seen=files().map(f=>({...f,status:'Ready',reason:'Awaiting scan',tags:''}));selected=seen[0]?.id;render();
+}
+function run(){
+ if(phase==='running'){video=null;clearInterval(timer);phase='stopped';render();return}
+ phase='running';seen=[];selected=null;tab='All files';const pending=files();render();
+ timer=setInterval(()=>{
+ if(video){
+ if(!video.skip && ++video.tick<20)return;
+ const current=video.file;
+ seen.push(video.skip?{...current,status:'Skipped',reason:'Video skipped this run',tags:''}:evaluate(current));
+ video=null;
+ }
+ const f=pending.shift();
+ if(f?.type==='Videos'&&!saved()[key(f)]){
+ if(!filtered().some(x=>x.id===selected))selected=filtered()[0]?.id;
+ video={file:f,tick:0,skip:false};
+ const active=video;
+ $('skipNow').onclick=()=>{active.skip=true;$('skipNow').disabled=true};
+ $('skipNow').disabled=false;
+ render();return;
+ }
+ if(f)seen.push(evaluate(f));
+ if(!pending.length){clearInterval(timer);phase='done'}
+ if(!filtered().some(x=>x.id===selected))selected=filtered()[0]?.id;
+ render();
+
+ },310);
+}
+function changeTab(name){
+ tab=name;selected=filtered()[0]?.id;render();$('list').scrollTop=0;
+}
+function filtered(){
+ const q=$('searchBox').value.trim().toLowerCase(), r=$('reasonBox').value.toLowerCase();
+ return seen.filter(f=>f.name.toLowerCase().includes(q)&&(f.reason+' '+f.status).toLowerCase().includes(r)).filter(f=>tab==='All files'||(tab==='Review'&&f.status==='Review')||(tab==='Errors'&&f.status==='Error')||(tab==='Duplicates'&&f.reason.startsWith('Exact duplicate'))||(tab==='Selfies'&&f.tags.includes('Selfie'))||(tab==='Groups'&&f.tags.includes('Group')));
+}
+function fileLabel(f){return '<i class="file '+f.type+'"></i>'+f.name}
+function render(){
+ const busy=phase==='running',ready=phase==='ready';
+ const count=status=>seen.filter(f=>f.status===status).length;
+ $('source').value=sources[source];$('dest').value=destinations[dest];
+ $('modelState').textContent=checked?'Demo checks passed':'Demo models installed';
+ $('videoBar').hidden=!video;
+ $('videoName').textContent=video?'Scanning '+video.file.name:'';
+ $('run').textContent=busy?'Stop':'Start backup';
+ document.querySelectorAll('#folders button:not(#run), #models,#archive,#interval').forEach(b=>b.disabled=busy);
+ $('message').textContent=ready?'Demo preview • '+seen.length+' sample files':busy?'Scanning '+(video?.file.name||seen.at(-1)?.name||'…'):phase==='stopped'?'Stopped • completed copies kept':'Backup finished';
+ $('counts').textContent=ready?'Ready to start':['Copied','Verified','Review','Excluded','Skipped','Error'].map(s=>count(s)+' '+s.toLowerCase()).join('  ·  ');
+ $('progress').style.width=(ready?0:100*seen.length/files().length)+'%';
+ $('tabs').replaceChildren();
+ for(const label of ['All files','Review','Selfies','Groups','Duplicates','Errors']){
+ const button=document.createElement('button');button.textContent=label+(label==='Review'?' ('+count('Review')+')':label==='Errors'?' ('+count('Error')+')':'');
+ button.className=tab===label?'active':'';button.onclick=()=>changeTab(label);$('tabs').append(button);
+ }
+ charts();
+ const visible=filtered();
+ $('matches').textContent=visible.length+' of '+seen.length+' files';
+ $('rows').innerHTML=visible.map(f=>'<tr tabindex="0" data-id="'+f.id+'" class="'+(f.id===selected?'selected':'')+'"><td>'+fileLabel(f)+'</td><td class="'+f.status+'">'+f.status+'</td><td>'+badge(f.reason)+'</td><td>'+mb[f.id]+' MB</td><td>'+f.tags+'</td></tr>').join('')||'<tr><td colspan="5">'+(ready?'Start a backup to classify the demo files.':'No files in this view.')+'</td></tr>';
+ $('rows').querySelectorAll('[data-id]').forEach(row=>{
+ const file=seen.find(x=>x.id===Number(row.dataset.id));
+ bindRow(row,file,()=>{selected=file.id;selection()});
+ });
+ selection();
+}
+function selection(){
+ const busy=phase==='running',ready=phase==='ready';
+ const count=status=>seen.filter(f=>f.status===status).length;
+ const f=seen.find(x=>x.id===selected);
+ paint($('thumb'),f);
+ $('fileTitle').textContent=f?.name||'Select a file';
+ $('fileMeta').textContent=f?mb[f.id]+' MB  \u00b7  '+f.reason:'';
+ $('fileStatus').textContent=f?.status||'';
+ $('detail').textContent=f?('Source   '+pathOf(f)+(f.location?'\nBackup   '+f.location:'')):'Select a file to see its path.';
+ $('show').disabled=!f;
+ document.querySelectorAll('.decision').forEach(b=>b.disabled=f?.status!=='Review');
+ $('filename').textContent=f?.name||'Select a file';
+ $('why').textContent=!f?'Click a row for its scan details.':ready?'This preview shows fictional files. Start backup to see the decisions.':explain(f);
+ guide(count('Review'));
+}
+function explain(f){
+ if(f.status==='Verified')return 'The saved copy and the source have matching SHA-256 hashes. The app skips classification and copying.';
+ if(f.reason==='Video skipped this run')return 'This video will be scanned on the next run.';
+ if(f.status==='Skipped')return 'Skipped this run only.';
+ if(f.status==='Excluded')return 'Your exclusion applies to this path and content. The original stays on the PC.';
+ if(f.status==='Error')return 'The source could not be read. In Windows, close the program using the file and run the backup again.';
+ if(data[f.id].reason)return data[f.id].reason+'. '+(f.status==='Review'?'Inspect it before deciding. No copy exists yet.':'You chose '+f.reason+'.');
+ if(f.score===null)return 'The extension determines the folder. Archives such as ZIP files are copied without scanning their contents.';
+ return (f.type==='Videos'?'Highest sampled score':'Explicit score')+' '+f.score+'%. '+(f.score>=90?'The explicit threshold takes priority.':f.score>=20?'This score triggers manual review.':'Motorcycle score '+f.bike+'%. '+(f.bike>=55?'Above the 55% routing threshold.':'Standard type routing.'))+(f.tags?' Face detection adds suggested tags.':'');
+}
+function guide(pending){
+ const steps=['Prepare folders','Watch the scan','Resolve reviews','Browse archive','Repeat backup'];
+ const stage=phase==='ready'?0:pending?2:phase==='running'||phase==='stopped'?1:archiveSeen?4:3;
+ const tips=[
+ ['Try your first backup','Demo folders and models are ready. Keep them or use Browse to pick another pair.','Start backup',run],
+ phase==='stopped'?['Continue the backup','Run again to verify completed copies and process the remaining files.','Start again',run]:['Scanning locally','Watch the simulated decisions. The real app hashes each file and checks media on your CPU.','Explore detection',lab],
+ ['Review '+pending+' pending file'+(pending===1?'':'s'),tab==='Review'?'Choose a row, inspect it with Show in folder, then use a copy button or Exclude.':'Some files need your decision. Review items have no backup yet.',tab==='Review'?'Inspect selection':'Open Review',()=>tab==='Review'&&selected!=null?explore():changeTab('Review')],
+ ['Explore your archive','Check the timeline, search by tag, or simulate a symlink view. Explicit copies stay separate.','Browse archive',browse],
+ ['Test a repeat run','Start again. Verified rows reuse previous decisions. Try removing a demo source from Show in folder first.','Run again',run]
+ ];
+ const [heading,hint,label,action]=tips[stage];$('heading').textContent=heading;$('hint').textContent=hint;$('next').textContent=label;$('next').onclick=action;
+ $('steps').innerHTML=steps.map((s,i)=>'<div class="step '+(i===stage?'now':'')+'"><i>'+(i<stage?'✓':i+1)+'</i>'+s+'</div>').join('');
+}
+function decide(choice){
+ const i=seen.findIndex(f=>f.id===selected);if(i<0||seen[i].status!=='Review')return;
+ seen[i]=copy(seen[i],choice);selected=filtered().find(f=>f.status==='Review')?.id??filtered()[0]?.id;render();
+}
+function modal(title,html){
+ $('modalName').textContent=title;$('panel').innerHTML=html;if(!$('modal').open)$('modal').showModal();
+}
+function closeModal(){if($('modal').open)$('modal').close()}
+function driveDemo(){
+ modal('File Explorer • F:','<h2>Fictional external drive</h2><p>In the app, enable Explorer integration once under Drive &amp; Explorer. Right-click empty space inside the drive. In this example you can click the command directly.</p><div class="notice" id="emptySpace">Downloads &nbsp; / &nbsp; Backup &nbsp; / &nbsp; Index<br>Hymettus.jpg &nbsp; • &nbsp; Notes.zip<br><br>Right-click here to reveal the command.</div><button id="here" class="primary">BitBurrow → Back up here</button><p>The demo uses the same drive as source and destination. Watch the rows appear, then select a copied file to inspect its path.</p>');
+ $('emptySpace').oncontextmenu=e=>{e.preventDefault();$('here').focus();$('here').style.outline='4px solid #85dcbf'};
+ $('here').onclick=()=>{clearInterval(timer);video=null;source=2;dest=1;archiveSeen=false;closeModal();preview();run()};
+}
+function manual(){
+ modal('BitBurrow • Offline documentation',document.getElementById('docs').innerHTML);
+}
+function pick(which){
+ const list=which==='source'?sources:destinations;
+ modal(which==='source'?'Select source folder':'Select backup folder','<h2>Choose a demo folder</h2><p>Only fictional paths are available here.</p>'+list.map((path,i)=>'<button class="choice">'+path+'<br><small>'+(which==='source'?(i===2?'Mixed drive • 13 files':i?'Weekend • 5 media files':'Mixed collection • 13 files'):'External drive • separate catalog')+'</small></button>').join(''));
+ $('panel').querySelectorAll('button').forEach((b,i)=>b.onclick=()=>{if(which==='source')source=i;else dest=i;archiveSeen=false;closeModal();preview()});
+}
+function setup(){
+ modal('BitBurrow • Model setup','<h2>Check local models</h2><p>In the desktop app, Set up models downloads the two ONNX files once. Check models verifies their SHA-256 checksums and runs a blank image through each.</p><div class="notice">explicit.onnx • Marqo image classifier<br>motorcycles.onnx • YOLOX object detector</div><button class="primary" id="check">Simulate check</button><p id="result"></p>');
+ $('check').onclick=()=>{checked=true;render();$('result').textContent='Simulated check passed. This demo cannot verify your Windows runtime or model files.';$('check').disabled=true};
+}
+function explore(){
+ const f=seen.find(x=>x.id===selected);if(!f)return;
+ modal('File Explorer • Demo', '<h2>'+fileLabel(f)+'</h2><p class="path">'+pathOf(f)+'</p><div class="notice">'+(phase==='ready'?'Ready for a scan.':explain(f))+'</div><p class="path">'+(f.location?'Backup copy • '+f.location:'No backup copy for this row.')+'</p><div class="row"><button onclick="closeModal()">Return to BitBurrow</button>'+(f.location&&phase==='done'?'<button id="remove">Simulate deleting source</button>':'')+'</div>');
+ if($('remove'))$('remove').onclick=()=>{removed.add(f.id);seen=seen.filter(x=>x.id!==f.id);selected=filtered()[0]?.id;closeModal();render();$('message').textContent='Demo source removed • backup retained'};
+}
+const palette={Explicit:'#b42336',Images:'#24669b',Videos:'#72469e',Documents:'#96500f',Software:'#465769',Generic:'#466455',Motorcycles:'#00776c',Duplicate:'#5745ac','ID or contract':'#915b00',Review:'#98501c',Error:'#912757',Skipped:'#566271'};
+function badge(reason){
+ const kind=Object.hasOwn(palette,reason)?reason:/explicit/i.test(reason)?'Explicit':/duplicate/i.test(reason)?'Duplicate':/contract/i.test(reason)?'ID or contract':/locked/i.test(reason)?'Error':/skip/i.test(reason)?'Skipped':'Review';
+ const color=reason==='Awaiting scan'?'#52676c':palette[kind];
+ const title=reason.replace('Possible explicit content','Explicit?').replace(/Exact duplicate.*/,'Duplicate').replace('Possible ID or contract','ID or contract').replace(/File locked.*/,'Locked');
+ return '<span class="pill" title="'+reason+'" style="background:'+color+'">'+title+'</span>';
+}
+function splitView(listId,canvasId){
+ const list=$(listId),canvas=$(canvasId),tools=document.createElement('div'),side=document.createElement('div'),split=document.createElement('div');
+ tools.className='tools';split.className='split';side.className='side';
+ list.before(tools,split);
+ if(listId==='list')tools.append($('tabs'));
+ const toggle=document.createElement('button'),legend=document.createElement('div');
+ toggle.textContent='Hide preview';
+ toggle.onclick=()=>{side.hidden=!side.hidden;toggle.textContent=side.hidden?'Show preview':'Hide preview'};
+ legend.className='legend';
+ legend.innerHTML='<button aria-label="Color legend">ⓘ</button><div class="legendBox">'+Object.keys(palette).map(badge).join('')+'</div>';
+ tools.append(toggle,legend);if(listId==='list') {
+    const details=canvas.closest('.previewLine');
+    details.append($('show'));side.append(details);
+ }else side.append(canvas);
+ split.append(list,side);
+}
+function browse(){
+ archiveSeen=true;render();
+ modal('BitBurrow • Archive','<h2>Browse archive</h2><p class="path">'+destinations[dest]+' • Explicit copies and pending files are excluded.</p><div class="row"><input id="query" placeholder="Search files, dates or tags" aria-label="Search archive"><select id="view" aria-label="Archive view">'+['All files','10-year timeline','Images','Videos','Documents','Software','Generic','People','Landscapes','Motorcycles'].map(v=>'<option>'+v+'</option>').join('')+'</select></div><div class="scroll" id="archiveRows"></div><div class="row"><button id="reveal">Show in folder</button><button id="tag">Toggle landscape</button><button id="links">Create symlinks for view</button></div><div class="previewLine"><canvas class="thumb" id="archThumb" width="640" height="360"></canvas><div id="info" class="notice path"></div></div><button onclick="closeModal()">Back to backup</button>');
+ splitView('archiveRows','archThumb');
+ let chosen;
+ function draw(){
+ const view=$('view').value,q=$('query').value.toLowerCase();
+ const found=Object.values(saved()).filter(f=>!['Explicit','Skip'].includes(f.folder)).filter(f=>{
+ const media=['Images','Videos'].includes(f.type);
+ return (view==='All files'||view===f.type||view===f.folder||(view==='10-year timeline'&&media&&f.date>='2016-12-12')||(view==='People'&&/Selfie|Group/.test(f.tags))||(view==='Landscapes'&&f.landscape))&&[f.date,f.location,f.tags,f.landscape?'Landscapes':''].join(' ').toLowerCase().includes(q);
+ }).sort((a,b)=>b.date.localeCompare(a.date));
+ if(!found.includes(chosen))chosen=found[0];
+ $('archiveRows').innerHTML='<table><thead><tr><th>Date</th><th>File</th><th>Folder</th><th>Tags</th></tr></thead><tbody>'+found.map(f=>'<tr class="'+(chosen===f?'selected':'')+'"><td>'+f.date+'</td><td>'+fileLabel(f)+'</td><td>'+badge(f.folder)+'</td><td>'+[f.tags,f.landscape?'Landscapes':''].filter(Boolean).join(', ')+'</td></tr>').join('')+'</tbody></table>';
+ $('archiveRows').querySelectorAll('tbody tr').forEach((row,i)=>bindRow(row,found[i],()=>{
+ chosen=found[i];paint($('archThumb'),chosen);$('info').textContent=chosen.location;
+ }));
+ paint($('archThumb'),chosen);
+ for(const id of ['links','tag','reveal'])$(id).disabled=!chosen;
+ $('info').textContent=chosen?found.length+' files • '+chosen.location:'No matching copies. Run a backup or change the filter.';
+ $('tag').onclick=()=>{chosen.landscape=!chosen.landscape;draw()};
+ $('reveal').onclick=()=>{$('info').textContent='File Explorer would select '+chosen.location};
+ $('links').onclick=()=>{$('info').textContent='Simulated Index snapshot for '+found.length+' files. Example link: '+join('.bitburrow','Index','Snapshot','By type',chosen.type,chosen.name)+' → '+chosen.location+'. Each link points to the existing copy. Windows needs a compatible drive and symlink permission.'};
+ }
+ $('query').oninput=draw;$('view').onchange=draw;draw();
+}
+function lab(){
+ const f=seen.find(x=>x.id===selected);
+ modal('BitBurrow • Detection lab','<h2>What happens to a photo?</h2><p>BitBurrow resizes a working copy to 384 × 384 pixels. A local vision transformer returns two scores. Softmax converts them into a single NSFW score. A high score can still be wrong.</p><label for="adult">Explicit score <b id="aScore"></b></label><input id="adult" type="range" min="0" max="100" value="'+(f?.score??46)+'"><div class="scale"></div><p>Below 20% • continue &nbsp; / &nbsp; 20–89% • review &nbsp; / &nbsp; 90% and up • Explicit</p><label for="bike">Motorcycle score <b id="bScore"></b></label><input id="bike" type="range" min="0" max="100" value="'+(f?.bike??70)+'"><div class="notice" id="decision"></div><small>These example sliders explain the fixed rules. A duplicate, possible ID or contract, or incomplete scan can also require review.</small><h3 class="rule">Can a scan miss a scene?</h3><p>This 30-second clip contains a hypothetical high-scoring scene from 12 to 14 seconds, shown in amber. Each vertical line marks a sampled frame.</p><div class="row"><label for="rate">Sample every</label><select id="rate"><option value="1">1 second</option><option value="5">5 seconds</option><option value="15">15 seconds</option></select></div><div id="timeline"></div><div class="row"><small>0 s</small><small class="push">30 s</small></div><p id="outcome"></p><details><summary>CPU usage and repeat scans</summary><p>For ten minutes of video the maximum is 600, 120 or 40 frames at these intervals. The CPU decodes frames and runs detection. The highest sampled score wins. A score of 90% or more ends sampling early. Unchanged verified backups skip AI processing but still use disk bandwidth for hashing.</p></details><button class="primary" onclick="closeModal()">Back to demo</button>');
+ $('rate').value=$('interval').value;
+ function calculate(){
+ const a=+$('adult').value,b=+$('bike').value;
+ $('aScore').textContent=a+'%';$('bScore').textContent=b+'%';
+ const routes={Type:'Images • default photo folder',Review:'Review • wait for your decision',Explicit:'Explicit • isolated from the archive browser',Motorcycles:'Motorcycles • meets the 55% motorcycle threshold'};
+ $('decision').textContent=routes[route(a,b)];
+ const step=+$('rate').value;
+ let count=0,hit=false;
+ $('timeline').innerHTML='<b></b>';
+ for(let t=step/2;t<30;t+=step){
+ count++;hit=t>=12&&t<14;
+ const mark=document.createElement('i');mark.style.left=t/30*100+'%';mark.title=t+' seconds';mark.className=hit?'hit':'';$('timeline').append(mark);
+ if(hit)break;
+ }
+ $('outcome').textContent=(hit?'Detected at '+((count-.5)*step)+' seconds. Sampling stops early.':'Missed. Both samples fall outside the scene.')+' Frames analyzed: '+count+' of '+30/step+'.';
+ }
+ for(const id of ['adult','bike','rate'])$(id).oninput=calculate;
+ calculate();
+}
+splitView('list','thumb');
+resetDemo();
+</script></body></html>
+
+

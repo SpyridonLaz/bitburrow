@@ -1,0 +1,107 @@
+<UserControl xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" Background="#F4F7FA" FontFamily="Segoe UI" Foreground="#182B3B">
+ <UserControl.Resources>
+  <Style TargetType="Button"><Setter Property="Padding" Value="10,6"/><Setter Property="Margin" Value="0,3,6,3"/><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#B9CBD5"/></Style>
+  <Style TargetType="TextBox"><Setter Property="Padding" Value="6,5"/><Setter Property="Margin" Value="0,3,6,3"/><Setter Property="BorderBrush" Value="#B9CBD5"/></Style>
+  <Style TargetType="DataGrid"><Setter Property="IsReadOnly" Value="True"/><Setter Property="RowHeight" Value="50"/><Setter Property="HeadersVisibility" Value="Column"/><Setter Property="GridLinesVisibility" Value="Horizontal"/><Setter Property="HorizontalGridLinesBrush" Value="#E2E9ED"/><Setter Property="Background" Value="White"/><Setter Property="BorderBrush" Value="#C9D6DD"/></Style>
+ </UserControl.Resources>
+ <DockPanel>
+  <DockPanel DockPanel.Dock="Top" LastChildFill="False">
+   <TextBlock Text="Organize" FontSize="22" FontWeight="SemiBold" Margin="18,8"/>
+   <TextBlock Text="Originals stay in place" Foreground="#516779" VerticalAlignment="Center"/>
+   <Button Name="StopJob" Content="Cancel" DockPanel.Dock="Right" Margin="8" IsEnabled="False"/>
+  </DockPanel>
+  <TextBlock Name="Notice" DockPanel.Dock="Bottom" Margin="16,8" TextWrapping="Wrap" MaxHeight="64"/>
+  <TabControl Name="Pages" Margin="12,12,12,0">
+   <TabItem Header="Source folders &amp; collections">
+    <DockPanel Margin="10">
+     <WrapPanel DockPanel.Dock="Top">
+      <TextBlock Text="Find" Margin="0,0,6,0" VerticalAlignment="Center"/><TextBox Name="Find" Width="220" ToolTip="Name, path, tag, status or protection"/>
+      <Button Name="RefreshLibrary" Content="Refresh"/><Button Name="Undo" Content="Undo"/><Button Name="Redo" Content="Redo"/>
+      <Button Name="History" Content="Edit history"/><Button Name="Versions" Content="Versions…"/>
+       <Button Name="Snapshot" Content="Save structure"/>
+      <Button Name="Capture" Content="Capture version" ToolTip="Make a verified copy in .bitburrow on the repository drive"/>
+     </WrapPanel>
+     <StackPanel DockPanel.Dock="Bottom" Margin="0,6,0,0">
+      <WrapPanel>
+       <TextBox Name="Branch" Width="204" Text="Personal/Favorites" ToolTip="Collection/subcategory"/>
+       <Button Name="Include" Content="Include"/><Button Name="Exclude" Content="Exclude"/>
+       <Button Name="Rename" Content="Move branch" ToolTip="Select a custom branch and type its new virtual path"/>
+       <TextBox Name="Value" Width="160" ToolTip="Enter one tag or category" />
+       <Button Name="Tag" Content="Add tag"/><Button Name="Untag" Content="Remove tag"/>
+       <Button Name="Rule" Content="Match tag or type"/><Button Name="Unrule" Content="Remove rule"/>
+      </WrapPanel>
+      <WrapPanel>
+       <Button Name="Folder" Content="Treat folder as single item…"/>
+       <Button Name="Unfolder" Content="Unprotect folder…"/>
+       <Button Name="Bundle" Content="Bundle selection"/>
+       <Button Name="Unbundle" Content="Dissolve bundle"/>
+       <Button Name="Dismiss" Content="Dismiss suggestion"/>
+       <Button Name="GroupCapture" Content="Capture group"/>
+      </WrapPanel>
+      <WrapPanel>
+       <Button Name="Destination" Content="Preview destination…"/>
+       <TextBox Name="Target" Width="328" IsReadOnly="True"/>
+       <Button Name="Plan" Background="#77E3CC" Content="Preview selection"/>
+       <Button Name="PlanAll" Content="Preview entire branch"/>
+      </WrapPanel>
+     </StackPanel>
+     <TreeView Name="Tree" Width="200" Margin="0,6,8,0" Padding="6" DockPanel.Dock="Left"/>
+     <Border DockPanel.Dock="Right" Width="252" Margin="8,6,0,0" Background="White" BorderThickness="1" BorderBrush="#CBD8E2">
+      <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel Margin="12">
+       <TextBlock Text="Selection details" FontWeight="SemiBold" Margin="0,0,0,10"/>
+       <Grid><Image Name="FilePreview" Height="128" Stretch="Uniform" Visibility="Collapsed"/></Grid>
+       <TextBlock Name="SelectionTitle" FontSize="15" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,8"/>
+       <TextBlock Name="LocationInfo" TextWrapping="Wrap" Margin="0,6"/>
+       <Button Name="Locate" Content="Locate in source tree"/>
+       <Button Name="Favorite" Content="Add to Favorites"/>
+       <Button Name="ProtectNode" Content="Treat folder as single item"/>
+      </StackPanel></ScrollViewer>
+     </Border>
+     <DataGrid Name="Files" Margin="0,6,0,0" AutoGenerateColumns="False">
+      <DataGrid.Columns>
+       <DataGridTemplateColumn Header="Name and original folder" Width="245"><DataGridTemplateColumn.CellTemplate><DataTemplate>
+        <StackPanel VerticalAlignment="Center" ToolTip="{Binding Location}"><TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+        <TextBlock Text="{Binding DirectoryName}" Foreground="#516779" FontSize="12" TextTrimming="CharacterEllipsis"/></StackPanel>
+       </DataTemplate></DataGridTemplateColumn.CellTemplate></DataGridTemplateColumn>
+       <DataGridTextColumn Header="Type" Binding="{Binding Category}" Width="95"/>
+       <DataGridTextColumn Header="Protection / review" Binding="{Binding Protection}" Width="185"/>
+       <DataGridTextColumn Header="Group size" Binding="{Binding GroupSize}" Width="145"/>
+       <DataGridTextColumn Header="Tags" Binding="{Binding Tags}" Width="120"/>
+       <DataGridTextColumn Header="Status" Binding="{Binding State}" Width="88"/>
+       <DataGridTextColumn Header="Virtual paths" Binding="{Binding Collections}" Width="275"/>
+       <DataGridTextColumn Header="Physical location" Binding="{Binding Location}" Width="420"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </DockPanel>
+   </TabItem>
+   <TabItem Header="Migration preview">
+    <DockPanel Margin="12">
+     <TextBlock DockPanel.Dock="Top" Name="Summary" FontWeight="SemiBold" Margin="0,6,0,12" TextWrapping="Wrap" Text="Choose a destination and preview a selection or branch from Library."/>
+     <WrapPanel DockPanel.Dock="Bottom">
+      <Button Name="Export" Content="Save preview manifest"/>
+      <Button IsEnabled="False" Content="Apply"/>
+      <TextBlock Text="Physical moves are locked pending safety verification. Create a fresh preview after changes." VerticalAlignment="Center" TextWrapping="Wrap"/>
+     </WrapPanel>
+     <DataGrid Name="Routes" AutoGenerateColumns="False">
+      <DataGrid.Columns>
+       <DataGridTextColumn Header="Review" Binding="{Binding Status}" Width="300"/>
+       <DataGridTextColumn Header="Current path" Binding="{Binding Source}" Width="285"/>
+       <DataGridTextColumn Header="Proposed path" Binding="{Binding Destination}" Width="310"/>
+       <DataGridTextColumn Header="Size" Binding="{Binding Size}" Width="100"/>
+       <DataGridTextColumn Header="SHA-256" Binding="{Binding SHA256}" Width="460"/>
+      </DataGrid.Columns>
+     </DataGrid>
+    </DockPanel>
+   </TabItem>
+   <TabItem Header="Recovery">
+    <DockPanel Margin="12">
+     <TextBlock DockPanel.Dock="Top" Name="VersionTitle" TextWrapping="Wrap" Margin="0,5,0,12" Text="Select one file in Library and choose Versions."/>
+     <TextBlock DockPanel.Dock="Bottom" Text="Restore creates a new file and verifies its bytes. Only captured content can be recovered. A same-disk copy cannot protect against disk failure." TextWrapping="Wrap" Margin="0,8"/>
+     <WrapPanel DockPanel.Dock="Bottom"><Button Name="FileManifest" Content="Open file manifest…"/><Button Name="RestoreVersion" Content="Restore as new file…"/><Button Name="GroupRestore" Content="Restore group manifest…"/><Button Name="Pending" Content="Inspect unfinished copies"/></WrapPanel>
+     <DataGrid Name="VersionList" SelectionMode="Single"/>
+    </DockPanel>
+   </TabItem>
+   <TabItem Header="History &amp; recovery jobs"><DockPanel Name="HistoryContent" Margin="12"><TextBlock Text="Choose Edit history in the library or Inspect unfinished copies in Recovery."/></DockPanel></TabItem>
+  </TabControl>
+ </DockPanel>
+</UserControl>

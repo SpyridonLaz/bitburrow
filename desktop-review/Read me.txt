@@ -1,0 +1,16 @@
+BitBurrow — Windows navigation study
+
+Run BitBurrow-Design.exe on Windows x64, or open the seven images under Screens.
+This is a standalone WPF mockup. It uses the existing Workspace layout with
+fictional records. The other six tabs open inside the same window.
+
+In Organize, browse source folders and virtual collections. Choose a file
+in Favorites and select Locate in source tree. Click a folder row to see its
+details or double-click to open it. Drag the dividers to resize panes.
+
+In Activity, choose Simulate change. The change log and notification are
+examples. Use Drive & Explorer to preview notification preferences.
+
+All actions are illustrative. No backup engine, real file monitoring,
+tray integration or access to personal files is included. Closing the
+mockup discards its sample changes.

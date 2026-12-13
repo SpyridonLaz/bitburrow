@@ -1,0 +1,30 @@
+# Local builds, previews and disposable verification data
+/target/
+/dist/
+/dist-launcher/
+/Models/
+/tests/bitburrow-*-renders/
+/desktop-review/Screens/
+/*.png
+*.exe
+*.dll
+*.pdb
+*.log
+*.zip
+*.part
+*.download
+
+# Private local settings and backup catalogs
+.env
+.env.*
+!.env.example
+*.pem
+*.pfx
+*.key
+.bitburrow/
+.stillport/
+*.sqlite*
+desktop-v3.json
+.vs/
+.idea/
+__pycache__/

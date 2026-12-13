@@ -1,0 +1,23 @@
+[package]
+name = "bitburrow"
+version = "3.0.0-preview.1"
+edition = "2024"
+
+[[bin]]
+name = "bitburrow"
+path = "desktop/main.rs"
+
+[features]
+render = []
+
+[dependencies]
+eframe = { version = "=0.37.0", default-features = false, features = ["default_fonts", "glow"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+image = { version = "0.25", default-features = false, features = ["png"] }
+base64 = "0.22"
+windows-sys = {version = "0.61.2",features = ["Win32_UI_Shell","Win32_System_Com"]}
+
+[profile.release]
+opt-level = 2
+strip = true

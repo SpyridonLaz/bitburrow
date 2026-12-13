@@ -1,0 +1,1070 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BitBurrow — Workspace Preview 3</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142e40;background:#f3f6f8;font:15px/1.45 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;--green:#006f61;--line:#dae3e8;--muted:#52697a;--blue:#4979ad;--teal:#07947f}
+button,select{font:inherit;font-weight:600;cursor:pointer;color:inherit;padding:10px 16px;display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid #bacbd4;background:white;border-radius:0}
+button:hover,select:hover{background:#edf6f6;border-color:var(--green)}button:focus-visible,select:focus-visible{outline:3px solid #e6a630;outline-offset:2px}button:disabled{opacity:.55;cursor:default}
+.primary{background:var(--green);border-color:var(--green);color:white}.primary:hover{background:#00584d}.link{background:none;border-color:transparent;color:var(--green);padding:6px 8px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{background:#112b3b;color:white}.wrap{width:min(1180px,92%);margin:auto}.row,nav,.brand,.legend,.actions,footer{display:flex;align-items:center;gap:14px}.spread{justify-content:space-between}.brand{font-size:21px;font-weight:650;gap:10px;margin-right:28px;letter-spacing:-.6px}.brand svg{width:29px;height:29px;color:#75dfc5}
+nav button{background:none;color:#c5d6e0;padding:19px 14px 16px;border:0;border-bottom:3px solid transparent}nav button.active,nav button:hover{border-color:#76dfc6;background:#1a3b4e;color:white}.demo{margin-left:auto;font-size:13px;color:#b8cbd8}
+h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-.9px;line-height:1.2;font-weight:650}h2{font-size:19px;letter-spacing:-.3px;font-weight:650}h3{font-size:16px;font-weight:650}p,small,footer{color:var(--muted);font-size:14px}p{margin-top:5px}.heading{margin:29px 0 23px}.heading .primary{padding:12px 20px}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:20px;align-items:stretch}
+section,dialog{background:white;border:1px solid var(--line);padding:24px 26px;box-shadow:0 2px 4px #16344204;min-width:0}
+select{max-width:100%;padding-right:24px;font-size:16px}.path{font-size:13px;overflow-wrap:anywhere}
+.chart{display:flex;align-items:center;gap:clamp(20px,3vw,54px);margin:26px 0 22px}.donut{position:relative;width:min(42%,202px);aspect-ratio:1;flex:none}.donut svg{width:100%;height:100%;transform:rotate(-90deg);stroke-width:14;stroke-linecap:butt}.middle{position:absolute;inset:0;display:grid;place-content:center;text-align:center}.middle strong{font-size:clamp(23px,2.4vw,36px);line-height:1.2;letter-spacing:-1px}.middle small{font-size:13px;margin-top:3px}
+.key{flex:1}.key strong{display:block;font-size:26px;line-height:1.2;margin-left:20px}.key>div+div{margin-top:18px}.legend{gap:9px;font-size:14px;color:var(--muted)}.chip{width:11px;height:11px;display:inline-block;background:var(--blue)}.done{background:var(--teal)}.stat{border-top:1px solid var(--line);padding-top:16px;font-size:14px}
+.bars{margin:16px -12px 0}.bar{width:100%;display:block;padding:11px 12px;border:1px solid transparent;text-align:left;font-size:14px}.bar[aria-pressed=true]{background:#eef6fa;border-left:3px solid var(--blue);padding-left:10px}.bar:hover{border-color:#abc3d2}.track{display:flex;width:100%;height:10px;background:#e8eef2;margin-top:8px}.track span{height:100%;display:block}.money{font-weight:500;white-space:nowrap}.money b{color:var(--green)}.legendrow{margin-top:16px;flex-wrap:wrap;gap:18px}.legendrow .legend{font-size:13px}
+.recommend{margin-top:20px;padding-top:20px;padding-bottom:8px}.actions{padding:17px 0;gap:16px}.actions+.actions{border-top:1px solid var(--line)}.actions button{margin-left:auto;white-space:nowrap}.symbol{display:grid;place-items:center;width:42px;height:42px;background:#e4f4ef;color:var(--green);flex:none}.amber{background:#fff3dd;color:#9e6200}.actions p{margin-top:2px}
+footer{justify-content:space-between;margin:11px 0 25px;font-size:13px}.sourceGrid{grid-template-columns:1.25fr 1fr}.drop{text-align:center;background:#f6fafb;border:1px dashed #97b4c3;margin:21px 0 12px;padding:24px 10px}.drop.over{background:#e2f5ee;border-color:var(--green)}.drop svg{width:22px;height:22px}.item{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.item:last-child{border:0}.item>span:first-of-type{flex:1}.item .link{margin-left:auto}.summary{background:#eff7f5;padding:16px;margin:18px 0;color:#17554d}.wide{width:100%}.back{margin-top:20px;padding-left:0}.back+.heading{margin-top:12px}dialog{width:min(500px,92vw);color:inherit;box-shadow:0 20px 70px #112b3b38}dialog::backdrop{background:#10293880}dialog p{margin:14px 0}.end{justify-content:flex-end;margin-top:18px;flex-wrap:wrap}.notice{font-size:14px;padding:13px 15px;border-left:3px solid var(--teal);background:#e5f4ee;margin-bottom:16px}#msg{color:#995419}
+@media(max-width:980px){.grid{grid-template-columns:1fr}.chart{justify-content:center}.key{flex:0 1 230px}.wrap{max-width:710px}.middle strong{font-size:32px}.demo{display:none}}
+@media(max-width:600px){.brand{font-size:16px;margin:0;gap:4px}.brand svg{width:21px}nav{gap:4px}nav button{font-size:13px;padding:15px 7px}section{padding:18px 15px}.heading,.actions,.choice,footer{align-items:flex-start;flex-wrap:wrap}.actions{display:grid;grid-template-columns:auto 1fr}.actions button{grid-column:2;margin:0;justify-self:start}.chart{gap:14px}.middle strong{font-size:22px}.middle small{font-size:11px}.key strong{font-size:22px}.legend{font-size:13px}.bar{font-size:13px}.stat{flex-wrap:wrap}.symbol{width:30px;height:30px}h1{font-size:26px}.heading{margin:20px 0}.choice{gap:8px}.bar .row{gap:5px;flex-wrap:wrap}.middle small{max-width:82px}footer{gap:3px}}
+
+.wrap{width:min(1460px,96%)}
+body{font-size:14px}nav button{padding:16px 14px 13px}.workspace button,.workspace select,dialog button{font-size:14px;padding:8px 12px}.workspace button svg,.workspace .row svg{width:17px;height:17px}.workspace{padding-top:18px}
+.workspace h1{font-size:24px}.workspace .row{gap:10px;flex-wrap:wrap}
+.toolbar{margin:0 0 15px}.workspace select{min-width:145px}.source{font-size:13px;color:var(--muted);max-width:28vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.summaryline{background:#fff;border:1px solid var(--line);display:flex;align-items:center;gap:24px;padding:14px 18px}.summaryline b{font-size:18px}.summaryline strong{font-size:14px}.summaryline small{font-size:13px}.coverage{flex:1;min-width:170px}.coverage .track{height:7px}.workspace .tabs{gap:0;align-items:stretch}.tabs button{border:0;border-bottom:3px solid transparent;background:none;padding:14px 15px 11px;color:#496374}.tabs button:first-child{padding-left:6px}.tabs button.on{border-color:var(--green);color:var(--green)}.tabs button.private{color:#98233e}.tabs button.private.on{border-color:#98233e}.tabs button:hover{background:#e5efef}
+.workspace .tools{padding:8px 12px;background:#fff;border:1px solid var(--line);border-bottom:0}.tools button{padding:5px 9px;font-size:13px}.tools button.chosen{color:#064a77;background:#dfeffe;border-color:#94b6ce}.tools small{font-size:13px}.tools input,dialog input[type=text]{min-width:0;width:210px;font:inherit;border:1px solid #b9c9d3;padding:6px 10px}.workspace .tools .row{gap:6px}
+.panes{display:grid;grid-template-columns:minmax(0,1fr) clamp(285px,26vw,385px);gap:12px;align-items:start}.panes.hidden{grid-template-columns:1fr}.panes.hidden aside{display:none}
+.filepane,aside{background:white;border:1px solid var(--line);height:clamp(395px,calc(100vh - 347px),965px);overflow:auto;scrollbar-color:#b4c6d0 #f1f5f7;scrollbar-width:thin}
+table{width:100%;border-spacing:0;font-size:13px;text-align:left;white-space:nowrap}th{position:sticky;z-index:1;top:0;background:#f6f9fb;color:#466071;border-bottom:1px solid #cddbe3;font-weight:600;height:36px}th,td{padding:0 10px}td{border-bottom:1px solid #e6ecf0;height:39px}th:first-child{width:46%;min-width:245px}th:nth-child(2){min-width:108px}th:nth-child(3){min-width:115px}th:last-child{min-width:80px}
+tbody tr{cursor:pointer}tr.folder{background:#f0f5fa;font-weight:600}tbody tr:hover{background:#edf6fb}tbody tr.selected{background:#dfeffe;color:#084677}tbody tr.selected td:first-child{box-shadow:inset 3px 0 #3473a0}.node{display:flex;gap:7px;align-items:center;padding-left:calc(var(--d)*16px)}.node span{max-width:clamp(148px,19vw,390px);overflow:hidden;text-overflow:ellipsis}.node svg,.state svg{width:17px;height:17px}.node .chev{color:#476272;width:12px;height:12px;stroke-width:2.4}.node .yellow{fill:#f6bd49;stroke:#a46b10;stroke-width:1.2;width:20px;height:20px}.state{display:inline-flex;align-items:center;gap:6px;color:#50657a}.state.good{color:#007361}.state.hold{color:#945108}
+.pill{display:inline-block;font-size:12px;line-height:20px;color:white;font-weight:600;padding:1px 9px}.tags{color:#607585;font-size:12px}aside h2{font-size:15px}aside .panelhead{border-bottom:1px solid var(--line);padding:10px 14px}.details{padding:14px;overflow-wrap:anywhere}.art{height:clamp(120px,18vh,212px);background:#e8eff3;display:grid;place-items:center;overflow:hidden;margin-bottom:12px}.art svg{width:100%;height:100%;stroke:none;fill:none;min-height:0}.art .yellow,.art .paper{height:72px;width:86px;fill:#f6bd49;stroke:#a46b10;stroke-width:1}.art .paper{fill:#fff;stroke:#6f8899}.art.blur svg{filter:blur(19px);transform:scale(1.35)}.details p{font-size:13px;margin:6px 0 12px}.details h3{margin:0 0 4px}.meta{display:grid;grid-template-columns:75px minmax(0,1fr);gap:8px;margin:12px 0 16px;font-size:13px}.meta span:nth-child(odd){color:var(--muted)}.workspace .details button{font-size:13px;padding:7px 10px}.restr{color:#972139}.empty{padding:30px;text-align:center}.hint{font-size:12px;color:var(--muted);margin:7px 0 0}.workspace .tabs select{font-size:13px}.workspace .notice{margin:8px 0}footer{margin-top:5px!important}.over{outline:2px dashed #008771}dialog{max-height:85vh;overflow:auto}dialog .item{word-break:break-word}dialog label{display:block;padding:7px 0}progress{width:100%;accent-color:var(--green)}
+@media(max-width:1110px){.summaryline{gap:14px}.tags,th:last-child{display:none}.source{display:none}.panes{grid-template-columns:minmax(0,1fr) 284px}.workspace .row{gap:6px}.workspace button{padding:7px 9px}.summaryline{flex-wrap:wrap}.tabs button{padding:13px 10px}.filepane,aside{height:max(390px,calc(100vh - 365px))}}
+@media(max-width:880px){.panes{grid-template-columns:1fr}aside{height:auto}.filepane{height:420px}.details .art{height:165px}.summaryline{gap:10px;flex-wrap:wrap}.workspace .summaryline .row{width:100%}.workspace .toolbar{gap:10px}.workspace .tools{align-items:flex-start}.workspace .tabs button{padding:10px 6px}.tools input{width:156px}.workspace h1{font-size:22px}.source{display:none}.workspace .tabs{flex-wrap:wrap}}
+.node[style="--d:0"] span{max-width:none;overflow-wrap:anywhere;white-space:normal}
+#folderMenu{position:fixed;z-index:20;background:#fff;border:1px solid #bacbd4;padding:4px;box-shadow:0 6px 22px #122c4430}#folderMenu button{border:0;font-size:14px}#folderMenu button:focus{background:#e2f4f0;outline:0}
+tr[draggable=true]{cursor:grab}tr.dragging{opacity:.5}tbody tr.dropTarget{outline:2px solid #008771;outline-offset:-2px;background:#d9f6ec}.hint{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}#storageStatus{color:#006f61;font-size:13px}
+#summaryCard{background:white;border:1px solid var(--line)}#summaryCard .summaryline{border:0}.operation{padding:12px 18px 14px;border-top:1px solid var(--line);background:#f8fbfc;font-size:14px}.operation .opfile{flex:1;min-width:190px;overflow-wrap:anywhere}.operation p{font-size:13px;margin:3px 0}.operation small{font-size:12px}.operation progress{display:block;height:10px;margin:10px 0 6px;appearance:none;background:#dce7ec;border:0}.operation progress::-webkit-progress-bar{background:#dce7ec}.operation progress::-webkit-progress-value{background:var(--teal)}.operation .danger{color:#972139;border-color:#c6919f}.operation .danger:hover:enabled{background:#fff0f3}.operation.confirm{background:#fffaf3}.operation label{font-size:13px}.operation [hidden]{display:none}#fileNow{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.operation .opbuttons{gap:7px}.operation .opbuttons button{padding:6px 12px}.operation .opfile strong{font-size:14px}
+.previewFrame{position:relative}
+.workspace .details .visibilityToggle{position:absolute;top:8px;right:8px;width:36px;height:36px;padding:0;background:#112b3bd9;color:white;border:1px solid #ffffff85;box-shadow:0 1px 5px #0003}
+.workspace .details .visibilityToggle:hover{background:#006f61}
+.visibilityToggle svg{width:21px;height:21px}
+
+.builder{padding-top:18px}.builder h1{font-size:25px}.builder button{padding:8px 13px}.buildInputs,.pickSplit{display:grid;grid-template-columns:38% minmax(0,1fr);gap:14px}.buildInputs{margin:17px 0 12px}.buildInputs label{display:grid;gap:5px;font-weight:600}.builder input:not([type=checkbox]),.builder select{font:inherit;border:1px solid #bdcdd5;padding:9px 11px;background:white;color:var(--ink,#142e40);min-width:0;width:100%;font-weight:400}.builder input[type=checkbox]{width:15px;height:15px;cursor:pointer;margin:0;flex-shrink:0}.pickerSide{min-width:0;display:flex;flex-direction:column;border:1px solid var(--line);background:white;height:clamp(345px,calc(100vh - 337px),850px)}.pickerHead{padding:9px 14px;min-height:54px;border-bottom:1px solid var(--line)}.pickerHead h2{font-size:17px}.builder #findPick{max-width:60%;padding:6px 9px}.pickerSide small{font-size:12px}
+#pickFolders,#pickFiles{overflow:auto;min-height:0;flex:1;scrollbar-width:thin}.pickFolder{display:flex;align-items:center;gap:5px;border-bottom:1px solid #edf2f4}.pickFolder.active{background:#dfeffe;color:#084677}.pickFolder:hover,.pickFile:hover{background:#edf6fb}.pickFolder button{border:0;background:transparent;min-width:0;justify-content:start;padding:9px 3px;text-align:left}.pickFolder .disclosure{width:19px;padding:2px;flex-shrink:0}.pickFolder .disclosure svg{width:14px}.pickFolder .browse{flex:1;font-size:13px;padding-right:10px}.browse span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.browse small{margin-left:auto}.browse .yellow{fill:#f6bd49;stroke:#a46b10;stroke-width:1.2}.pickFile{display:grid;grid-template-columns:16px 21px minmax(0,1fr) auto;gap:10px;padding:9px 13px;align-items:center;border-bottom:1px solid #e6ecf0}.pickFile span small,.pickFile b{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.pickFile b{font-weight:600}.pickBar{background:#f0f5fa;padding:9px 13px;border-bottom:1px solid var(--line)}.pickBar label{min-width:0;display:flex;gap:10px;align-items:center}.pickBar small{flex-shrink:0}#activeBranch{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.pager:not(:empty){padding:6px 12px;border-top:1px solid var(--line)}.pager button{font-size:13px;padding:5px 9px}.buildFoot{padding:13px 0;flex-wrap:wrap}.buildFoot p{font-size:13px}.buildFoot #error:empty{display:none}.buildFoot .row{gap:7px}.builder .pickFolder button:focus-visible{outline-offset:-2px}
+@media(max-width:720px){.pickSplit,.buildInputs{grid-template-columns:minmax(0,1fr)}.pickerSide:first-child{height:240px}.buildHead h1{font-size:20px}.buildFoot{gap:10px}}
+#folderMenu,.flyList{min-width:192px;max-width:min(310px,95vw);padding:4px;background:white;border:1px solid #bdcdd5;box-shadow:0 6px 22px #122c4430}
+#folderMenu button{display:flex;width:100%;padding:7px 14px;min-height:32px;justify-content:space-between;font-weight:500;line-height:1.3;text-align:left;overflow-wrap:anywhere}
+#folderMenu button:focus-visible{outline:2px solid #008771;outline-offset:-2px}
+#folderMenu hr{border:0;border-top:1px solid #dde6eb;margin:4px 6px}
+#folderMenu button[aria-haspopup]::after{content:'›';font-size:18px;line-height:1}
+#folderMenu button[aria-expanded=true]{background:#e2f4f0}
+.flyList{position:fixed;max-height:85vh;overflow:auto;z-index:21}
+#folderMenu [hidden],#folderMenu[hidden]{display:none}
+#rows{user-select:none}#rows .tags{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+#actionForm{padding-top:16px}#actionForm input{width:100%}
+</style></head>
+<body><header><nav class="wrap"><div class="brand"><svg viewBox="0 0 28 28"><path d="M14 1 27 14 14 27 1 14Z M14 7 21 14 14 21 7 14Z" fill="currentColor" fill-rule="evenodd" stroke="none"/></svg>BitBurrow</div><button id="dash" onclick="go(false)">Dashboard</button><button id="collect" onclick="go(true)">Collect files</button><span class="demo">Preview 3 · Sample data</span></nav></header>
+<div id="folderMenu" hidden role="menu"></div><input type="file" id="exportFolder" webkitdirectory multiple hidden><main id="main" class="wrap"></main><footer class="wrap"><span role="status" id="storageStatus"></span><span>Prototype only · File trees and previews are simulated. No files are copied, moved or uploaded.</span><button class="link" id="resetDemo" onclick="resetDemo()">Reset demo</button></footer>
+<dialog id="dialog"></dialog><input type="file" id="fallback" webkitdirectory multiple hidden>
+<script>
+const $=id=>document.getElementById(id);
+const paths={add:'M12 5v14M5 12h14',drive:'M5 4h14l3 11v5H2v-5L5 4ZM2 15h20M6 17.5h1m3 0h1',folder:'M2 6V4h7l3 3h10v13H2V6Z',alert:'M12 8v5m0 3v.2M12 2 1 21h22L12 2Z',check:'m5 12 4 4L20 5',copy:'M8 8h13v13H8zM4 16H3V3h13v1',arrow:'M19 12H5m7-7-7 7 7 7',close:'M6 6l12 12M6 18 18 6',open:'M2 10V5h7l3 3h8v3M2 10v10h18l3-9H5l-3 9'};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
+const fmt=n=>n.toLocaleString('en-US'),gb=n=>Number(n.toFixed(2)).toLocaleString('en-US')+' GB';
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const backups=[
+{name:'Backup A',path:'E:\\',total:2045,copied:35,size:24.8,used:0.6,held:6},
+{name:'Family archive',path:'F:\\Family',total:13542,copied:13542,size:86.2,used:86.2,held:0},
+{name:'Laptop',path:'E:\\Laptop',total:4810,copied:3642,size:43.5,used:29.3,held:0},
+{name:'Downloads',path:'Downloads',total:642,copied:516,size:6.4,used:4.7,held:3}
+];
+
+let idx=0,collecting=true,notice='',mode='Folders',filter='General',q='',chosen='',paneHidden=false,reveal=false;
+let closed=new Set(),nodes=[],timing=null;
+const current=()=>backups[idx],pending=b=>b.total-b.copied,ready=b=>pending(b)-b.held-b.isolated;
+const privateCat='Explicit',cats=['Images','Videos','Documents','Software','Generic'];
+const color={Images:'#24669B',Videos:'#72469E',Documents:'#96500F',Software:'#465769',Generic:'#466455',Review:'#98501C',Explicit:'#B42336'};
+const initial=[
+['DCIM/Camera','IMG_20261208_164218.jpg','Images','Lake'],['DCIM/Camera','VID_20261208_164305.mp4','Videos','Lake'],['DCIM/Camera','IMG_20261209_092112.jpg','Images','Travel'],
+['DCIM/Screenshots','Screenshot_20261210.png','Images','Screen'],['DCIM/Screenshots','Screenshot_20261211.png','Images','Screen'],
+['Download/Receipts','Hotel_receipt.pdf','Documents','Travel'],['Download/Receipts','Rail_ticket.pdf','Documents','Travel'],
+['Download','attachment_004.bin','Review',''],['Download','setup.exe','Software',''],['Pictures/Motorcycles','Ride_014.jpg','Images','Ride']
+];
+function append(b,root,count,copies,totalSize,usedSize,holds){
+const start=b.items.length;
+for(let i=0;i<count;i++){
+const id=start+i+1,num=String(id).padStart(4,'0'),year=2026-Math.floor(i/400)%5;
+const copied=copies===count||i===2&&copies>0||(i>=10&&i<copies+9);
+let [path,name,cat,tag]=initial[i]||[
+ ['Pictures/Phone imports','DCIM/Older photos','Download/Archive','Documents/Personal','Pictures/Saved'][i%5]+'/'+year+'/'+String(1+Math.floor(i/5)%12).padStart(2,'0'),
+ ['IMG_','VID_','Package_','Report_','Photo_'][i%5]+num+['.jpg','.mp4','.zip','.pdf','.png'][i%5],
+ ['Images','Videos','Generic','Documents','Images'][i%5],''];
+if(i>=10&&i%37===12)cat='Explicit';
+else if(!copied&&holds&&(cat==='Review'||i>=10&&i%61===31)){cat='Review';holds--}
+else if(cat==='Review')cat='Generic';
+const f={id,root,path,name,year,cat,tag,copied,size:copied?usedSize/copies:(totalSize-usedSize)/(count-copies),groups:[]};
+if(cat==='Explicit')isolate(f);
+else if(cat!=='Review'){if(i%9===0)f.groups.push('Favorites');if(tag==='Travel'||i%25===0)f.groups.push('Personal/Trips')}
+b.items.push(f)
+}
+}
+function isolate(f){delete f.unmarked;delete f.lastCopy;f.originalName??=f.name;f.originalPath??=f.path;delete f.alias;delete f.reason;delete f.placements;delete f.content;delete f.timeline;delete f.virtualFolder;f.cat='Explicit';f.groups=[];f.name='Protected item '+String(f.id).padStart(4,'0');f.path='Explicit';f.tag=''}
+function eligible(f){return !f.bundle&&f.cat!=='Explicit'&&f.cat!=='Review'}
+function memberships(f){return eligible(f)?[f.content||'Content/'+f.cat,f.timeline||'Timeline/'+f.year,...f.groups]:[]}
+function update(b){
+b.total=b.items.length;b.copied=0;b.used=0;b.size=0;b.held=0;b.isolated=0;
+for(const f of b.items){b.size+=f.size;if(f.copied){b.copied++;b.used+=f.size}else if(f.cat==='Explicit')b.isolated++;else if(f.cat==='Review')b.held++}
+}
+backups.forEach(b=>{
+b.dirs=[];b.sources=[];b.items=[];b.scanned=new Set();b.collections=['Favorites','Personal/Trips'];
+append(b,b.path,b.total,b.copied,b.size,b.used,b.held);
+if(b===backups[0]){
+const downloads='C:\\Users\\username\\Downloads';
+b.sources=[{name:b.path},{name:downloads}];
+b.scanned=new Set(b.sources.map(source=>source.name));
+for(const f of b.items){
+if(f.path.startsWith('Download/')){
+f.root=downloads;
+f.path=f.path.slice('Download/'.length)
+}
+}
+}
+b.initialRoots=new Set(b.scanned);update(b)
+});
+const selector=()=>`<select aria-label="Select backup" onchange="selectBackup(+this.value)">`+backups.map((b,i)=>`<option value="${i}" ${idx===i?'selected':''}>${b.name}</option>`).join('')+'</select>';
+function selectBackup(i){if(job)return;current().confirming=false;idx=i;go(collecting)}
+function go(value){if(job&&!value)return;current().confirming=false;collecting=value;setView('Folders');window.scrollTo(0,0)}
+function setView(m,c='General',msg=''){collecting=m==='Dashboard'?false:collecting;mode=m;filter=c;chosen='';closed.clear();q='';notice=msg;render()}
+function openView(m,c='General'){collecting=true;setView(m,c)}
+function render(){
+dismiss();marked.clear();anchor="";
+draft=null;
+$('dash').className=collecting?'':'active';$('collect').className=collecting?'active':'';
+$('main').innerHTML=collecting?collection(current()):dashboard(current());
+if(collecting){wireDrop();wireTree();drawTree();paintPanel()}
+}
+function inScope(f){
+if(f.bundle)return isDefault()||mode==='Folders'&&filter==='General';
+if(f.cat==='Explicit'||mode==='Explicit')return f.cat===mode;
+if(isDefault())return true;
+if(mode==='Collections')return memberships(f).some(x=>x===filter||x.startsWith(filter+'/'));
+return filter==='General'||filter===f.cat
+}
+function fullPath(f){return f.cat==='Explicit'?'Explicit\\'+f.name:f.root.replace(/\\$/,'')+'\\'+f.path.replaceAll('/','\\')+'\\'+f.name}
+function folders(f){
+if(f.bundle)return f.bundle;
+if(mode==='Explicit')return f.protectedPath||['Explicit'];
+if(mode==='Collections')return collectionPath(f,filter);
+return f.virtualFolder||[f.root,...f.path.split('/')];
+}
+function buildTree(){
+let tree={kids:new Map(),files:[],count:0},folderCount=0;
+const needle=q.trim().toLowerCase();
+for(const f of current().items){
+if(!inScope(f))continue;
+const parts=folders(f);
+if(needle&&!(f.bundle?parts:[...parts,f.name,fileTitle(f),f.cat,f.tag,f.reason||'']).join(' ').toLowerCase().includes(needle))continue;
+tree.count++;
+const parent=ensureFolder(parts,f);
+if(f.bundle){parent.standalone=true;continue}
+parent.files.push({key:'f'+f.id,depth:parts.length,f,name:fileTitle(f)});
+}
+for(const d of current().dirs){
+if(d.mode!==mode)continue;
+const path=d.parts.join('/');
+if(mode==='Collections'&&path!==filter&&!path.startsWith(filter+'/'))continue;
+if(needle&&!path.toLowerCase().includes(needle))continue;
+ensureFolder(d.parts,null)
+}
+function ensureFolder(parts,f){
+let parent=tree;
+for(let d=0;d<parts.length;d++){
+const part=parts[d];
+if(!parent.kids.has(part)){
+const key='d'+JSON.stringify(parts.slice(0,d+1));
+parent.kids.set(part,{folder:true,name:part,key,depth:d,kids:new Map(),files:[],count:0,copied:0,size:0,held:0,parts:parts.slice(0,d+1)});
+folderCount++
+}
+parent=parent.kids.get(part);if(!f)continue;parent.count++;parent.size+=f.size;
+if(f.copied)parent.copied++;if(f.cat==='Review')parent.held++;
+}
+return parent
+}
+tree.folderCount=folderCount;return tree
+}
+function flatten(tree){
+const rows=[];
+function walk(n){
+for(const dir of n.kids.values()){
+const showRoots=(isDefault()||mode==='Folders'&&filter==='General')&&tree.kids.size>1&&dir.depth===0;
+dir.open=!dir.standalone&&!closed.has(dir.key)&&(closed.has('+'+dir.key)||!!q||!showRoots&&(dir.count<=12||dir.depth===0||dir.depth===1&&['DCIM','Download','Pictures'].includes(dir.name)||mode==='Collections'&&dir.depth<filter.split('/').length));
+rows.push(dir);if(dir.open&&!dir.standalone)walk(dir)
+}
+for(const f of n.files)rows.push(f)
+}
+walk(tree);return rows
+}
+const folderIcon='<svg class="yellow" viewBox="0 0 20 20" aria-hidden="true"><path d="M1 3H7L10 6H18V17H1Z M1 8H18"/></svg>';
+Object.assign(paths,{Images:'M2 4h20v16H2zM2 17l6-6 4 4 3-3 7 7M15 8h1',Videos:'M3 5h18v14H3zM10 9l5 3-5 3z',Documents:'M5 2h10l4 4v16H5zM14 2v6h5M8 12h8m-8 4h8',Explicit:'M5 10h14v11H5zM8 10V7a4 4 0 0 1 8 0v3M12 14v3',Review:'M12 22a10 10 0 1 1 0-20 10 10 0 0 1 0 20M9 9a3 3 0 1 1 4 3l-1 1v1m0 3v.1',ready:'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18',partial:'M12 21a9 9 0 1 1 0-18 9 9 0 0 1 0 18M12 3v18',pane:'M2 4h20v16H2zM15 4v16',down:'M4 8l8 8 8-8',right:'M8 4l8 8-8 8'});
+const sizeOf=x=>x>=1?gb(x):(x*1000).toFixed(1)+' MB';
+function state(n){
+if(!n.folder&&current().skipped.has(n.f.id))return '<span class="state hold">Skipped</span>';
+if(!n.folder&&current().checked.has(n.f.id))return '<span class="state good">'+icon('check')+'Verified</span>';
+if(n.folder&&!n.count)return '<span class="muted">Empty</span>';
+const done=n.folder?n.copied===n.count:n.f.copied;
+const hold=n.folder?n.held:n.f.cat==='Review';
+return `<span class="state ${done?'good':hold?'hold':''}">${icon(done?'check':hold?'Review':n.folder&&n.copied?'partial':'ready')}${n.folder?fmt(n.copied)+' / '+fmt(n.count):done?'Backed up':hold?'Review':'Ready'}</span>`
+}
+function row(n,i){
+const f=n.f,dir=n.folder,path=dir?n.parts.join(' / '):fullPath(f);
+return `<tr data-row="${i}" draggable="${!dir&&!isDefault()&&f.cat!=='Review'}" tabindex="${chosen===n.key?0:-1}" class="${dir?'folder ':''}${chosen===n.key?'selected':''}" aria-level="${n.depth+1}" aria-selected="${chosen===n.key}" ${dir?'aria-expanded="'+n.open+'"':''} onclick="pick(${i},event)" onkeydown="keyNav(event,${i})" title="${esc(path)}">
+<td><div class="node" style="--d:${n.depth}">${dir?(n.standalone?icon('Explicit'):icon(n.open?'down':'right').replace('<svg','<svg class="chev"'))+folderIcon:'<span style="display:flex;margin-left:19px;color:'+color[f.cat]+'">'+icon(paths[f.cat]?f.cat:'Documents')+'</span>'}<span>${esc(n.name)}</span></div></td>
+<td>${state(n)}</td><td>${dir?(n.standalone?'<span class="pill" style="background:#475e7a">Standalone</span>':''):'<span class="pill" style="background:'+color[f.cat]+'">'+esc(f.reason||f.cat)+'</span>'}</td><td>${dir?'':sizeOf(f.size)}</td><td class="tags">${dir?'':esc(f.tag)}</td></tr>`
+}
+function drawTree(){
+marked.clear();anchor="";const tree=buildTree();nodes=flatten(tree);
+if(!nodes.some(n=>n.key===chosen))chosen=(nodes.find(n=>n.f)||nodes[0])?.key||'';
+$('rows').innerHTML=nodes.map(row).join('')||'<tr><td class="empty" colspan="5">No matching files.</td></tr>';
+$('matches').dataset.totals=$('matches').textContent=fmt(tree.count)+' files · '+fmt(tree.folderCount)+' folders';
+details()
+}
+function pick(i,e){
+const n=nodes[i];if(!n)return;if(!n.folder){newSelection(n,e);if(e)$('rows').children[i]?.focus({preventScroll:true});return}chosen=n.key;
+if(n.standalone){newSelection(n);return}
+if(n.folder){
+if(n.open){closed.add(n.key);closed.delete('+'+n.key)}else{closed.delete(n.key);closed.add('+'+n.key)}
+drawTree()
+}
+if(e)$('rows').children[i]?.focus({preventScroll:true})
+}
+function keyNav(e,i){
+const n=nodes[i];if(e.key==='ContextMenu'||e.shiftKey&&e.key==='F10'){const r=e.currentTarget.getBoundingClientRect();folderMenuAt({clientX:r.left+36,clientY:r.bottom,preventDefault:()=>e.preventDefault()},n);return}if(['Enter',' ','ArrowLeft','ArrowRight'].includes(e.key)){e.preventDefault();if(e.key==='Enter'||e.key===' '||n.folder&&n.open===(e.key==='ArrowLeft'))pick(i,e)}
+if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();$('rows').children[i+(e.key==='ArrowDown'?1:-1)]?.focus()}
+}
+function expandAll(open){
+closed.clear();function walk(t){for(const d of t.kids.values()){closed.add((open?'+':'')+d.key);walk(d)}}walk(buildTree());drawTree()
+}
+const legend=(done,text)=>`<span class="legend"><i class="chip ${done?'done':''}"></i>${text}</span>`;
+function dashboard(b){
+const fraction=100*b.copied/b.total,max=Math.max(...backups.map(x=>x.size));
+return `<div class="heading row spread"><div><h1>Backup dashboard</h1><p>${gb(backups.reduce((s,x)=>s+x.used,0))} copied across ${backups.length} backups</p></div>
+<button class="primary" onclick="go(true)">${icon('add')} Collect files for ${b.name}</button></div>
+${notice?'<div role="status" class="notice">'+notice+'</div>':''}
+<div class="grid">
+<section><div class="row spread choice"><h2>Copy progress</h2>${selector()}</div>
+<div class="chart"><div class="donut"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" stroke="var(--blue)"/><circle cx="60" cy="60" r="52" pathLength="100" stroke="var(--teal)" stroke-dasharray="${fraction} 100"/></svg>
+<div class="middle"><strong>${fmt(b.total)}</strong><small>Virtually collected</small></div></div>
+<div class="key"><div>${legend(false,'Not yet copied')}<strong>${fmt(pending(b))}</strong></div><div>${legend(true,'Copied')}<strong>${fmt(b.copied)}</strong></div></div></div>
+<div class="stat row spread"><span class="row">${icon('drive')} ${b.path}</span><b>${Number(fraction.toFixed(1))}% copied</b></div></section>
+<section><h2>Storage by backup</h2><p>Copied size / total collection size</p><div class="bars">
+${backups.map((x,i)=>`<button class="bar" onclick="selectBackup(${i})" aria-pressed="${i===idx}"><span class="row spread"><span>${x.name}</span><span class="money"><b>${gb(x.used)}</b> / ${gb(x.size)}</span></span><span class="track"><span class="done" style="width:${100*x.used/max}%"></span><span class="chip" style="width:${100*(x.size-x.used)/max}%"></span></span></button>`).join('')}
+</div><div class="row legendrow">${legend(true,'Copied')}${legend(false,'Not yet copied')}</div></section></div>
+<section class="recommend"><h2>Recommended actions · ${b.name}</h2>
+${b.held?action('alert','Review '+b.held+' uncertain files','These files are on hold until you choose a category.','Review files',"openView('Folders','Review')"):''}
+${ready(b)?action('copy',fmt(ready(b))+' files ready to copy','Create a physical copy in '+b.path+(b.path.endsWith('\\')?'':'\\')+'.bitburrow\\Backup. Originals stay in place.','Back up ready files','copyFiles()',true):''}
+${action('Explicit','Explicit · '+fmt(b.isolated)+' pending','These items are isolated from ordinary folders and collections.','Open Explicit',"openView('Explicit')")}
+${!pending(b)?action('check','All files copied','You can collect more files whenever you’re ready.','Collect files','go(true)'):''}
+</section>`
+}
+function action(k,title,sub,button,handler,primary=false){
+return `<div class="actions"><span class="symbol ${k==='alert'?'amber':''}">${icon(k)}</span><div><h3>${title}</h3><p>${sub}</p></div><button class="${primary?'primary':''}" onclick="${handler}">${button}</button></div>`}
+function modal(title,body){$('dialog').innerHTML=`<div class="row spread"><h2>${title}</h2><button class="link" aria-label="Close" onclick="$('dialog').close()">${icon('close')}</button></div>`+body;if(!$('dialog').open)$('dialog').showModal()}
+
+function collection(b){
+const isolated=b.items.filter(f=>f.cat==='Explicit').length;
+const tab=(m,t,h)=>`<button class="${mode===m?'on ':''}${m==='Explicit'?'private':''}" onclick="${h}">${t}</button>`;
+const choices=choicesFor(b);
+const tools=mode==='Explicit'?'':mode==='Collections'?`<select aria-label="Collection" onchange="setView('Collections',this.value)">${choices.map(c=>`<option ${filter===c?'selected':''}>${esc(c)}</option>`).join('')}</select><button id="newCollectionButton" onclick="newCollection()" ${job?'disabled':''}>＋ New collection</button>`:['General',...cats,'Review'].map(c=>`<button class="${filter===c?'chosen':''}" onclick="setView('Folders','${c}')">${c}${c==='Review'?' ('+b.held+')':''}</button>`).join('');
+return `<div class="workspace"><div class="toolbar row spread" id="drop"><div class="row"><h1>Collect files</h1>${selector()}<span class="source" title="Backup location">${esc(b.path)}</span></div><div class="row"><span class="source">${b.sources.length?'Drop more folders here':'Scanning backup location · drop folders here'}</span><button onclick="manageSources()">Sources (${b.sources.length})</button><button onclick="openFolder()">${icon('open')} Open folder…</button></div></div>
+<div id="summaryCard"><div class="summaryline"><div><b>${fmt(b.total)}</b><br><small>Virtually collected</small></div><div><b>${fmt(pending(b))}</b><br><small>Not yet copied</small></div><div class="coverage"><div class="row spread"><strong>${fmt(b.copied)} copied</strong><small>${(100*b.copied/b.total).toFixed(1)}%</small></div><div class="track"><span class="done" style="width:${100*b.copied/b.total}%"></span></div></div><div class="row" id="summaryControls"><button onclick="scan()">Scan only</button><button class="primary" onclick="copyFiles()">${icon('copy')}${mode==='Explicit'?'Back up Explicit':'Start backup'}</button></div></div><div id="opSlot"></div></div>
+${notice?'<div role="status" class="notice">'+esc(notice)+'</div>':''}
+<div class="row spread"><div class="row tabs">${tab('Folders','Default folders',"setView('Folders')")}${tab('Collections','Collections',"setView('Collections','Default')")}${tab('Explicit',icon('Explicit')+' Explicit ('+fmt(isolated)+')',"setView('Explicit')")}</div><div class="row"><small id="matches"></small><button aria-label="Toggle preview" title="Toggle preview" onclick="paneHidden=!paneHidden;$('panes').classList.toggle('hidden',paneHidden)">${icon('pane')}</button></div></div>
+<div class="tools row spread"><div class="row">${tools}</div><div class="row"><input type="search" placeholder="Search files or folders" title="Ctrl-click or Shift-click files to select multiple items" aria-label="Search files or folders" oninput="q=this.value;closed.clear();drawTree()"><button title="Expand all" aria-label="Expand all" onclick="expandAll(true)">＋</button><button title="Collapse all" aria-label="Collapse all" onclick="expandAll(false)">−</button></div></div>
+<div class="panes ${paneHidden?'hidden':''}" id="panes"><div class="filepane"><table role="treegrid" aria-multiselectable="true" aria-label="Folders and files"><thead><tr><th>Folders and files</th><th>Status</th><th>Types/reasons</th><th>Size</th><th>Tags</th></tr></thead><tbody id="rows"></tbody></table></div><aside id="detail"></aside></div>
+<div class="hint">${isDefault()?'Default mirrors the original sources. Create a new collection to reorganize files.':'Right-click for actions. Ctrl-click or Shift-click to select files. Drag files onto folders to organize them.'} ${mode==='Explicit'?'Only Explicit files are shown.':'Explicit files are excluded from this view and its backup.'}</div></div>`
+}
+function art(f){
+if(!f)return folderIcon;
+if(f.cat==='Review')return 'Preview withheld for review';
+if(!['Images','Videos','Explicit'].includes(f.cat))return icon('Documents').replace('<svg','<svg class="paper"');
+const hue=f.id*27%70;
+return `<svg viewBox="0 0 360 184" preserveAspectRatio="xMidYMid slice" style="filter:hue-rotate(${hue-25}deg)" aria-label="Illustrative landscape"><defs><linearGradient id="sky" x2="0" y2="1"><stop stop-color="#779fbc"/><stop offset="1" stop-color="#ffdea6"/></linearGradient><linearGradient id="water" x2="0" y2="1"><stop stop-color="#a1c9ce"/><stop offset="1" stop-color="#36657c"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h360v130H0z"/><circle cx="${205+hue}" cy="69" r="20" fill="#fff3c9"/><path fill="#738b9b" d="M0 92 72 35 99 59 124 44 179 82 206 74 245 92 289 60 308 65 360 42V130H0Z"/><path fill="#f3f5ef" d="M49 53 72 35 90 51 71 45 63 53 67 44Z"/><path fill="#345967" d="M0 61 47 78 90 80 165 111 209 108 291 86 360 71V130H0Z"/><path fill="url(#water)" d="M0 114h360v70H0z"/><path fill="#193e4d" d="M0 92 53 103 103 111 129 123H0ZM360 87 292 103 246 119h114Z"/><path stroke="#d4e5e3" stroke-width="1" d="M119 130h102m-77 9h43m-74 7h30m-83 13h91m55-21h32m38-8h76"/><path fill="#173541" d="M0 148 76 169 145 184H0ZM360 143 315 156 275 163 212 184h148Z"/>${f.cat==='Videos'?'<path fill="white" d="M166 69v46l36-23Z"/>':''}</svg>`
+}
+function selected(){return nodes.find(n=>n.key===chosen)}
+function visibilityButton(){
+const label=reveal?'Blur all Explicit previews':'Unblur all Explicit previews';
+const eye=reveal?'M2 2l20 20M9.8 4.3Q11 4 12 4c6 0 10 8 10 8s-1 2-3 4M6 6C3.5 8 2 12 2 12s4 8 10 8q2.5 0 5-2M9.9 9.9a3 3 0 0 0 4.2 4.2':'M2 12s4-8 10-8 10 8 10 8-4 8-10 8S2 12 2 12ZM15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0Z';
+return `<button id="visibilityToggle" class="visibilityToggle" aria-label="${label}" title="${label}" onclick="reveal=!reveal;details();$('visibilityToggle').focus({preventScroll:true})"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="${eye}"/></svg></button>`
+}
+function details(){
+const n=selected(),panel=$('detail');if(!n){panel.innerHTML='<p class="empty">No selection</p>';return}
+const f=n.f,priv=mode==='Explicit';
+const info=n.standalone?'<p>Standalone · .burrowstandalone (simulated)</p><p>'+fmt(n.count)+' files grouped · '+gb(n.size)+'</p><button onclick="backupSelected(folderItems(selected()))">Backup</button> <button onclick="standalone(selected())">Remove Standalone</button>':n.folder?`<div class="meta"><span>Location</span><span>${esc(n.parts.join(' / '))}</span><span>Files</span><span>${fmt(n.count)}</span><span>Copied</span><span>${fmt(n.copied)}</span><span>Size</span><span>${gb(n.size)}</span></div><button onclick="pick(nodes.indexOf(selected()))">${n.open?'Collapse':'Expand'} folder</button> ${isDefault()?'':'<button onclick="startFolder(selected())">Create subfolder</button>'}`:
+`<div class="meta"><span>Location</span><span>${esc(fullPath(f))}</span><span>Reason</span><span>${esc(f.reason||f.cat)}</span><span>Tags</span><span>${esc(f.tag||"—")}</span>${f.alias?'<span>Alias</span><span>'+esc(f.alias)+'</span>':""}${f.lastCopy&&f.cat!=="Explicit"?'<span>Last copy</span><span>'+esc(f.lastCopy)+'</span>':""}<span>Category</span><span>${esc(folders(f).join(' / '))}</span><span>Type</span><span>${f.cat} · ${sizeOf(f.size)}</span>${eligible(f)?'<span>Collections</span><span>'+memberships(f).map(esc).join('<br>')+'</span>':''}</div>
+${priv?'':`<div class="row">${eligible(f)?'<button onclick="membership()">Collections…</button>':'<button onclick="reviewFile()">Review file</button>'}<button class="restr" onclick="protect()">Mark as Explicit</button></div>`}`;
+panel.innerHTML=`<div class="panelhead row spread"><h2>${n.folder?'Folder':'File'} details</h2>${state(n)}</div><div class="details"><div class="previewFrame"><div class="art ${priv&&f&&!reveal?'blur':''}">${art(f)}</div>${priv&&f?visibilityButton():''}</div><h3>${esc(n.name)}</h3>${info}</div>`;panel.scrollTop=0
+}
+function protect(){if(job||current().cleaned){renderNotice('Classification locked during operations or after cleanup.');return}const f=selected().f;if(!eligible(f)&&f.cat!=='Review')return;isolate(f);f.changed=true;invalidate(current());update(current());saveState();drawTree();paintPanel();renderNotice('Item removed from ordinary folders and all collections.')}
+function renderNotice(msg){const el=$('matches');el.textContent=msg}
+function reviewFile(){modal('Review file','<p>Assign a category or leave the file on hold.</p>'+[...cats,'Explicit'].map(c=>`<button onclick="resolveFile('${c}')">${c}</button>`).join(' '))}
+function resolveFile(c){if(job||current().cleaned){$('dialog').close();renderNotice('Finish the operation before assigning a category.');return}const f=selected().f;if(f.cat!=='Review')return;if(c==='Explicit')isolate(f);else{f.cat=c;f.reason=c;delete f.content}invalidate(current());f.changed=true;update(current());saveState();$('dialog').close();setView(mode,filter,'File assigned to '+c+'.')}
+// Default follows the scan's source paths, even after virtual recategorization.
+function isDefault(){return mode==='Collections'&&filter==='Default'}
+function originalFolders(f){return [f.root,...f.path.split('/').filter(Boolean)]}
+function collectionPath(f,source){
+if(f.cat==='Explicit')return null;
+if(source==='Default')return originalFolders(f);
+const key=memberships(f).find(x=>x===source||x.startsWith(source+'/'));
+if(!key)return null;
+const relative=f.placements?.find(p=>p.group===key)?.parts||[];
+return [...key.split('/'),...relative]
+}
+function choicesFor(b){
+return [...new Set(['Default','Content',...cats.map(x=>'Content/'+x),'Timeline',...new Set(b.items.filter(eligible).map(f=>'Timeline/'+f.year)),...b.dirs.filter(x=>x.mode==='Collections').map(x=>x.parts.join('/')),...b.collections.flatMap(c=>c.split('/').map((_,i,a)=>a.slice(0,i+1).join('/')))])]
+}
+let draft=null;
+function newCollection(){
+if(job)return;
+dismiss();
+const b=current(),options=choicesFor(b);
+draft={choices:options,chosen:new Map(),source:'Default',nodes:[],page:0,active:0};
+$('main').innerHTML=`<div class="builder">
+<div class="row spread buildHead"><div><h1>New collection</h1><p>${esc(b.name)} · Select folders or individual files. Originals stay in place.</p></div><button onclick="render()">Cancel</button></div>
+<div class="buildInputs"><label>Collection name<input type="text" id="newname" placeholder="e.g. Personal / Road trips" maxlength="100" oninput="$('error').textContent=''"></label>
+<label>Choose from<select id="pickSource" onchange="changeOrigin(this.selectedIndex)">${options.map(c=>`<option>${esc(c)}</option>`).join('')}</select></label></div>
+<div class="pickSplit"><div class="pickerSide">
+<div class="pickerHead row spread"><h2>Folders</h2><small>Includes subfolders</small></div>
+<div id="pickFolders"></div></div>
+<div class="pickerSide"><div class="pickerHead row spread"><h2>Files</h2><input id="findPick" type="search" placeholder="Filter files" aria-label="Filter files" oninput="draft.page=0;paintFiles()"></div>
+<div class="pickBar row spread"><label><input id="allShown" type="checkbox" onchange="checkShown(this.checked)"><span id="activeBranch"></span></label><small id="found"></small></div>
+<div id="pickFiles"></div><div class="row spread pager" id="paging"></div></div></div>
+<div class="buildFoot row spread"><div><strong id="pickSummary" aria-live="polite"></strong><p>Selections stay checked when you switch collections. Explicit files and files on hold are excluded.</p><p id="error" class="restr" role="alert"></p></div>
+<div class="row"><button id="clearPicks" onclick="draft.chosen.clear();syncPicks()">Clear</button><button class="primary" onclick="createGroup()">Create collection</button></div></div></div>`;
+changeOrigin(0);$('newname').focus();window.scrollTo(0,0)
+}
+function pickerTree(b,source){
+const nodes=[];
+function branch(parts){
+const node={id:nodes.length,parts,children:new Map(),entries:[],open:parts.length<=1};
+nodes.push(node);return node
+}
+const top=branch([]);
+for(const f of b.items){
+if(!eligible(f))continue;
+const raw=collectionPath(f,source);if(!raw)continue;
+const parts=source==='Default'?raw:raw.slice(source.split('/').length);
+const entry={f,parts};
+let n=top;n.entries.push(entry);
+for(const part of parts){
+if(!n.children.has(part))n.children.set(part,branch([...n.parts,part]));
+n=n.children.get(part);n.entries.push(entry)
+}
+}
+return nodes
+}
+function changeOrigin(index){
+draft.source=draft.choices[index];draft.nodes=pickerTree(current(),draft.source);
+draft.active=0;draft.page=0;$('findPick').value='';paintFolders();paintFiles();$('pickFolders').scrollTop=0
+}
+function paintFolders(){
+const column=$('pickFolders'),scroll=column.scrollTop;
+function walk(n){
+const name=n.parts.at(-1)||draft.source,branch=n.children.size>0;
+return `<div class="pickFolder ${draft.active===n.id?'active':''}" style="padding-left:${7+n.parts.length*15}px">
+${branch?`<button class="disclosure" aria-expanded="${n.open}" aria-label="Toggle ${esc(name)}" onclick="toggleBranch(${n.id})">${icon(n.open?'down':'right')}</button>`:'<span class="disclosure"></span>'}
+<input type="checkbox" aria-label="Select ${esc(name)} and subfolders" data-branch="${n.id}" onchange="checkBranch(${n.id},this.checked)">
+<button class="browse" title="${esc(name)}" onclick="browseBranch(${n.id})">${folderIcon}<span>${esc(name)}</span><small>${fmt(n.entries.length)}</small></button></div>`+(n.open?[...n.children.values()].map(walk).join(''):'')
+}
+column.innerHTML=walk(draft.nodes[0]);column.scrollTop=scroll;syncPicks()
+}
+function toggleBranch(i){draft.nodes[i].open=!draft.nodes[i].open;paintFolders()}
+function browseBranch(i){draft.active=i;draft.nodes[i].open=true;draft.page=0;$('findPick').value='';paintFolders();paintFiles()}
+function paintFiles(){
+const n=draft.nodes[draft.active],term=$('findPick').value.trim().toLowerCase();
+draft.visible=n.entries.filter(({f})=>!term||fileTitle(f).toLowerCase().includes(term)||f.name.toLowerCase().includes(term));
+const pageSize=80,start=draft.page*pageSize,count=draft.visible.length;
+$('activeBranch').textContent=n.parts.join(' / ')||draft.source;$('found').textContent=fmt(count)+' files';
+$('pickFiles').innerHTML=draft.visible.slice(start,start+pageSize).map(({f,parts},i)=>`<label class="pickFile">
+<input data-file="${f.id}" type="checkbox" onchange="setPick(draft.visible[${start+i}],this.checked);syncPicks()">
+<span style="color:${color[f.cat]}">${icon(paths[f.cat]?f.cat:'Documents')}</span>
+<span><b>${esc(fileTitle(f))}</b><small>${esc(parts.join(' / ')||draft.source)}</small></span><small>${sizeOf(f.size)}</small></label>`).join('')||'<p class="empty">No selectable files here.</p>';
+$('pickFiles').scrollTop=0;
+$('paging').innerHTML=count>pageSize?`<button onclick="draft.page--;paintFiles()" ${!start?'disabled':''}>Previous</button><small>${fmt(start+1)}–${fmt(Math.min(start+pageSize,count))} of ${fmt(count)}</small><button onclick="draft.page++;paintFiles()" ${start+pageSize>=count?'disabled':''}>Next</button>`:'';
+syncPicks()
+}
+function setPick(entry,on){
+if(!on)draft.chosen.delete(entry.f.id);
+else if(eligible(entry.f)&&!draft.chosen.has(entry.f.id))draft.chosen.set(entry.f.id,entry)
+}
+function checkBranch(i,on){for(const e of draft.nodes[i].entries)setPick(e,on);syncPicks()}
+function checkShown(on){for(const e of draft.visible)setPick(e,on);syncPicks()}
+function syncPicks(){
+const picked=draft.chosen;
+function tick(input,entries){
+let k=0;for(const e of entries)if(picked.has(e.f.id))k++;
+input.checked=k>0&&k===entries.length;input.indeterminate=k>0&&k<entries.length;input.disabled=!entries.length
+}
+document.querySelectorAll('[data-branch]').forEach(x=>tick(x,draft.nodes[+x.dataset.branch].entries));
+document.querySelectorAll('[data-file]').forEach(x=>x.checked=picked.has(+x.dataset.file));
+tick($('allShown'),draft.visible||[]);
+$('clearPicks').disabled=!picked.size;
+$('pickSummary').textContent=fmt(picked.size)+' files selected · '+sizeOf([...picked.values()].reduce((sum,e)=>sum+e.f.size,0))
+}
+function createGroup(){
+const b=current(),parts=$('newname').value.split('/').map(x=>x.trim()),name=parts.join('/');
+if(parts.some(x=>!x||/^explicit$/i.test(x)||x==='.'||x==='..')||/^(default|content|timeline)$/i.test(parts[0])||choicesFor(b).some(c=>c.toLowerCase()===name.toLowerCase())){
+$('error').textContent='Enter a unique name outside the reserved collections.';$('newname').focus();return
+}
+let count=0;
+for(const {f,parts:relative} of draft.chosen.values()){
+if(!eligible(f))continue;
+f.groups.push(name);(f.placements??=[]).push({group:name,parts:relative.slice()});f.changed=true;count++
+}
+b.collections.push(name);saveState();draft=null;
+setView('Collections',name,fmt(count)+' files included. No originals were moved or copied.')
+}
+function membership(){
+const f=selected().f;if(!eligible(f))return;
+modal('Collections',`<p>${esc(fileTitle(f))}</p>`+current().collections.map((c,i)=>`<label><input type="checkbox" value="${i}" ${f.groups.includes(c)?'checked':''}> ${esc(c)}</label>`).join('')+'<button class="primary" onclick="saveGroups()">Save membership</button>')
+}
+function saveGroups(){const f=selected().f;if(eligible(f))f.groups=Array.from($('dialog').querySelectorAll('input:checked'),x=>current().collections[+x.value]);f.placements=f.placements?.filter(p=>f.groups.includes(p.group));f.changed=true;saveState();$('dialog').close();drawTree()}
+
+function manageSources(){
+const b=current();
+modal('Source folders',b.sources.map((s,i)=>`<div class="item row spread">${esc(s.name)}<button onclick="removeSource(${i})">Remove</button></div>`).join('')+`<p>With no additional sources, BitBurrow scans ${esc(b.path)} itself. Removing a source keeps previously collected items.</p><button class="primary" onclick="$('dialog').close();openFolder()">Open folder…</button>`)
+}
+function removeSource(i){if(job)return;invalidate(current());current().sources.splice(i,1);$('dialog').close();render();manageSources()}
+
+// The preview operates exclusively on synthetic records, never on a browser file handle.
+let job=null;
+const activeRoots=b=>b.sources.length?b.sources.map(s=>s.name):[b.path];
+function sampleBytes(b,f){
+return new TextEncoder().encode(JSON.stringify([b.name,f.id,f.root,f.name,f.size]))
+}
+function seedRecords(b){
+b.outputs=new Map();b.exports=new Map();
+b.originals=new Map();b.replicas=new Map();b.checked=new Set();b.skipped=new Set();
+b.scanComplete=false;b.result='';b.confirming=false;b.cleaned=false;
+for(const f of b.items){
+const bytes=sampleBytes(b,f);b.originals.set(f.id,bytes);
+if(f.copied)b.replicas.set(f.id,bytes.slice())
+}
+}
+function sameBytes(b,f){
+const source=b.originals.get(f.id),copy=b.replicas.get(f.id);
+return !!source&&!!copy&&source!==copy&&source.length>0&&source.length===copy.length&&source.every((v,i)=>copy[i]===v)
+}
+function rootsCovered(b){
+const roots=new Set(activeRoots(b));
+return [...roots].every(r=>b.items.some(f=>f.root===r))&&b.items.every(f=>roots.has(f.root))
+}
+function mayClean(b){
+return !job&&!b.cleaned&&b.scanComplete&&!b.skipped.size&&b.items.length>0&&rootsCovered(b)&&
+ b.items.every(f=>f.copied&&f.cat!=='Review'&&b.checked.has(f.id)&&sameBytes(b,f))
+}
+function invalidate(b){
+b.scanComplete=false;b.confirming=false;b.result='';b.checked.clear()
+}
+function needsCopy(b,f){return !f.copied||!sameBytes(b,f)||!!(f.alias&&f.lastCopy!==outputPath(f))}
+function canCopy(b,f){
+return !b.skipped.has(f.id)&&f.cat!=='Review'&&inScope(f)&&needsCopy(b,f)
+}
+function fileLabel(f){
+if(f.cat==='Explicit'||f.cat==='Review')return 'Protected file · name hidden';
+return fullPath(f)
+}
+function opPanel(b){
+if(job){
+return `<div class="operation"><div class="row spread"><div class="opfile"><strong id="stageTitle"></strong><p id="fileNow"></p></div>
+<div class="row opbuttons"><button onclick="skipOne()" id="skipOne">Skip file</button><button onclick="pauseJob()" id="pauseJob">${job.paused?'Resume':'Pause'}</button><button onclick="cancelJob()">Cancel</button></div></div>
+<progress id="stageProgress" aria-label="Operation progress" max="${job.list.length}" value="${job.at}"></progress><div class="row spread"><small id="stageCount"></small><small id="stageNote"></small></div></div>`
+}
+if(b.cleaned)return '<div class="operation"><strong>Source cleanup simulated</strong><p>Verified backup records retained. No actual source files were deleted.</p></div>';
+if(b.confirming&&mayClean(b))return `<div class="operation confirm"><strong>Delete ${fmt(b.total)} sample originals from ${esc(b.name)}?</strong>
+<p>All source folders · ${activeRoots(b).map(esc).join(' · ')}. This includes files outside your current view and ${fmt(b.items.filter(f=>f.cat==='Explicit').length)} Explicit items.</p>
+<p>The preview will compare every sample copy again before removing any sample original. Real files are never deleted.</p>
+<div class="row spread"><label><input id="confirmAll" type="checkbox" onchange="$('deleteNow').disabled=!this.checked"> I understand this applies to every source in this backup.</label><div class="row"><button onclick="confirmCleanup(false)">Keep originals</button><button class="danger" id="deleteNow" onclick="cleanup()" disabled>Simulate deletion</button></div></div></div>`;
+if(!b.result)return '';
+const cleared=mayClean(b);
+return `<div class="operation"><div class="row spread"><div class="opfile"><strong>${esc(b.result)}</strong><p>${cleared?'All '+fmt(b.total)+' source files scanned, copied and verified. Keeping the originals is the default.':coverageMessage(b)}</p></div><div class="row">${cleared?'<button class="danger" onclick="confirmCleanup(true)">Delete source files…</button>':''}${!cleared?'<button aria-label="Dismiss operation details" onclick="current().result=\'\';paintPanel()">Close</button>':''}</div></div></div>`
+}
+function coverageMessage(b){
+if(b.skipped.size)return fmt(b.skipped.size)+' skipped. Run a full scan again before cleanup.';
+if(!rootsCovered(b))return 'Source selection changed. Restore all source folders and rescan before cleanup.';
+if(!b.scanComplete)return 'A complete source scan is required before cleanup.';
+const remaining=b.items.filter(f=>!f.copied).length;
+if(remaining)return fmt(remaining)+' pending across all folders · '+fmt(b.held)+' on hold · '+fmt(b.isolated)+' Explicit pending separately.';
+return fmt(b.checked.size)+' / '+fmt(b.total)+' verified. Cleanup unavailable until all copies match.'
+}
+function paintPanel(){
+const b=current();
+$('opSlot').innerHTML=opPanel(b);
+document.querySelectorAll('#drop select,#drop button,#summaryControls button,#newCollectionButton,#dash,#resetDemo').forEach(button=>button.disabled=!!job);
+if(b.cleaned)document.querySelectorAll('#drop button,#summaryControls button').forEach(button=>button.disabled=true);
+if(job)paintProgress()
+}
+function paintProgress(){
+const {phase,list,at,paused,b}=job;
+const f=list[at];
+$('stageTitle').textContent=(paused?'Paused · ':'')+({scan:'Scanning sources',copy:'Copying files',export:'Copying to folder',verify:'Checking copy integrity',recheck:'Rechecking before cleanup'})[phase]+' · Simulation';
+$('fileNow').textContent=fileLabel(f)+(job.names&&f.cat!=='Explicit'?'  →  '+job.names.get(f.id):'');
+$('fileNow').title=$('fileNow').textContent;
+$('stageProgress').value=at;
+$('stageCount').textContent=fmt(at)+' / '+fmt(list.length)+' files · '+Math.floor(100*at/list.length)+'%';
+$('stageNote').textContent=fmt(b.skipped.size)+' skipped · '+(phase==='scan'?'All sources':phase==='copy'?'Verification follows automatically':'Comparing sample bytes');
+$('skipOne').hidden=phase==='recheck'||phase==='export'||!!f.bundle;
+$('pauseJob').textContent=paused?'Resume':'Pause'
+}
+
+// Resolve names once per operation. The original source path remains the read location.
+function outputName(f){
+if(f.cat==='Explicit')return f.name;
+return f.alias||f.name
+}
+function outputPath(f){
+const parts=f.bundle?originalFolders(f):folders(f);
+return [...parts.map(p=>p.replace(/[:\\]+/g,'_')),outputName(f)].join('\\')
+}
+function planCopy(b,list){
+const taken=new Map(b.outputs),out=new Map();
+for(const f of list){
+const path=outputPath(f),key=path.toLowerCase();
+if(taken.has(key)&&taken.get(key)!==f.id){renderNotice('Destination name conflict. Rename the item or choose another folder.');return null}
+taken.set(key,f.id);out.set(f.id,path)
+}
+return out
+}
+function beginBackup(b,list,only=null){
+if(!list.length)return;
+const paths=planCopy(b,list);if(!paths)return;
+startPhase(b,'copy',list);
+job.names=paths;job.selection=only;job.staging=new Map()
+}
+function runExport(j,f,source){
+const copy=source.slice();
+if(copy.length!==source.length||copy.some((v,i)=>v!==source[i])){j.failed++;return}
+j.staging.set(f.id,copy)
+}
+function commitStaging(j){
+for(const [id,copy] of j.staging){
+const source=j.b.originals.get(id);
+if(!source||source.length!==copy.length||source.some((v,i)=>copy[i]!==v))return false
+}
+for(const [id,copy] of j.staging){
+const f=j.b.items[id-1];
+if(j.phase==='export'){
+const path=j.names.get(id);j.b.exports.set(path.toLowerCase(),copy);f.lastCopy=path
+}else{
+j.b.replicas.set(id,copy);f.copied=true;j.b.checked.delete(id);
+f.lastCopy=j.names.get(id);j.b.outputs.set(f.lastCopy.toLowerCase(),id)
+}
+}
+return true
+}
+
+function startPhase(b,phase,list){
+dismiss();if(job)clearInterval(job.timer);
+b.result='';b.confirming=false;
+job={b,phase,list,at:0,paused:false,failed:0,step:Math.max(1,Math.ceil(list.length/22))};
+job.timer=setInterval(advanceJob,500);paintPanel()
+}
+function endJob(message){
+const b=job.b;clearInterval(job.timer);job=null;
+update(b);b.result=message;notice='';render()
+}
+function pauseJob(){if(job){job.paused=!job.paused;paintProgress()}}
+function cancelJob(){
+if(!job)return;
+if(job.phase==='scan')job.b.scanComplete=false;
+endJob('Operation cancelled. All source files retained.')
+}
+function skipOne(){
+if(!job||job.phase==='recheck'||job.phase==='export'||job.list[job.at].bundle)return;
+const {b,list,at}=job,f=list[at];
+b.skipped.add(f.id);b.checked.delete(f.id);
+if(++job.at>=list.length)finishPhase();else paintProgress()
+}
+function advanceJob(){
+if(!job||job.paused)return;
+const j=job,b=j.b,limit=Math.min(j.at+j.step,j.list.length);
+for(;j.at<limit;j.at++){
+const f=j.list[j.at],source=b.originals.get(f.id);
+if(!source){j.failed++;b.checked.delete(f.id);continue}
+if(j.phase==='copy'||j.phase==='export'){
+runExport(j,f,source);
+}else if(j.phase==='verify'||j.phase==='recheck'){
+if(sameBytes(b,f))b.checked.add(f.id);
+else{j.failed++;b.checked.delete(f.id)}
+}
+}
+if(j.at===j.list.length)finishPhase();else paintProgress()
+}
+function finishPhase(){
+const {phase,b,failed}=job;
+if(failed){b.scanComplete=false;endJob('Integrity check failed. All source files retained.');return}
+if(phase==='scan'){
+b.scanComplete=!b.skipped.size&&rootsCovered(b);
+if(b.scanComplete)saveState('Default updated');
+if(b.scanComplete&&b.items.every(f=>f.copied)){startPhase(b,'verify',b.items.slice());return}
+endJob(b.skipped.size?'Scan finished with skipped files.':'Scan complete.');return
+}
+if(phase==='copy'||phase==='export'){
+if(!commitStaging(job)){endJob('Copy verification failed. Sources retained.');return}
+if(phase==='export'){endJob(fmt(job.staging.size)+' verified sample copies in '+job.dest+'. Backup coverage unchanged.');return}
+const copies=(job.selection||b.items).filter(f=>f.copied&&!b.skipped.has(f.id));
+if(copies.length){startPhase(b,'verify',copies);return}
+endJob('No copies to verify.');return
+}
+if(phase==='recheck'){
+clearInterval(job.timer);job=null;
+if(mayClean(b)){b.originals.clear();b.cleaned=true}
+else b.result='Final check failed. All source files retained.';
+render();return
+}
+endJob(b.skipped.size?'Verification finished with skipped files.':fmt(b.checked.size)+' sample copies verified.')
+}
+function scan(){
+const b=current();if(job||b.cleaned)return;
+invalidate(b);b.skipped.clear();
+const roots=activeRoots(b);
+for(const root of roots){
+if(!b.items.some(f=>f.root===root)){
+const offset=b.items.length;
+append(b,root,120,0,1.6,0,2);b.scanned.add(root);
+for(const f of b.items.slice(offset))b.originals.set(f.id,sampleBytes(b,f))
+}
+}
+update(b);
+const list=b.items.filter(f=>roots.includes(f.root));
+if(!list.length){b.result='No source files to scan.';paintPanel();return}
+startPhase(b,'scan',list)
+}
+function copyFiles(){
+if(job)return;
+if(!collecting)go(true);
+const b=current();if(b.cleaned)return;
+const list=b.items.filter(f=>canCopy(b,f));
+if(!list.length){
+if(b.items.every(f=>f.copied)&&!b.skipped.size){b.checked.clear();startPhase(b,'verify',b.items.slice());return}
+b.result='No ready files in this view.';paintPanel();return
+}
+beginBackup(b,list)
+}
+function confirmCleanup(value){
+const b=current();b.confirming=value&&mayClean(b);paintPanel()
+}
+function cleanup(){
+const b=current();
+if(!b.confirming||!$('confirmAll')?.checked||!mayClean(b)){b.confirming=false;paintPanel();return}
+startPhase(b,'recheck',b.items.slice())
+}
+
+async function addSources(entries,b){
+if(job||b.cleaned)return;
+const before=b.sources.length;let message='';
+for(const entry of entries){
+if(!entry||entry.kind!=='directory'){message='Choose folders only.';continue}
+let exists=false;
+for(const item of b.sources){
+if(entry.isSameEntry&&item.isSameEntry?await entry.isSameEntry(item):entry.name===item.name){exists=true;break}
+}
+if(!exists){invalidate(b);b.sources.push(entry)}else message='This folder is already listed.'
+}
+if(collecting&&b===current()){render();if(before!==b.sources.length)scan();else renderNotice(message)}
+}
+let pickerBackup;
+async function openFolder(){
+const b=current();
+if(window.showDirectoryPicker){
+try{const handle=await window.showDirectoryPicker({mode:'read'});await addSources([handle],b);return}
+catch(e){if(e.name==='AbortError')return;if(e.name!=='SecurityError'){ $('matches').textContent='Folder unavailable. Try dropping it here.';return }}
+}
+pickerBackup=b;$('fallback').click()
+}
+$('fallback').onchange=e=>{
+const names=new Set(Array.from(e.target.files,f=>f.webkitRelativePath.split('/')[0]));e.target.value='';
+addSources([...names].map(name=>({name,kind:'directory'})),pickerBackup)
+};
+function wireDrop(){
+const drop=$('drop'),b=current();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=async e=>{
+e.preventDefault();if(drag||job||b.cleaned)return;drop.classList.remove('over');
+try{
+const entries=await Promise.all(Array.from(e.dataTransfer.items,item=>{
+if(item.getAsFileSystemHandle)return item.getAsFileSystemHandle();
+const file=item.webkitGetAsEntry?.();return file?.isDirectory?{name:file.name,kind:'directory'}:null
+}));await addSources(entries,b)
+}catch{$('matches').textContent='Could not add these folders. Use Open folder instead.'}
+}
+}
+window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault());
+
+let db=null,drag=null,menuNode=null;
+const menu=$('folderMenu');
+function dismiss(){menu.hidden=true;showFly(null)}
+
+let marked=new Set(),anchor='',menuFiles=[],cmds=[],subpanel=null;
+function fileTitle(f){return f.alias&&f.cat!=='Explicit'?f.alias:f.name}
+function begins(parts,prefix){return prefix.every((x,i)=>parts[i]===x)}
+function tags(f){return f.tag?f.tag.split(', ').filter(Boolean):[]}
+function folderItems(n){
+return current().items.filter(f=>inScope(f)&&begins(folders(f),n.parts))
+}
+function newSelection(n,e={}){
+if(n.folder){marked.clear();anchor=''}
+else if(e.shiftKey&&anchor&&nodes.some(x=>x.key===anchor)){
+const a=nodes.findIndex(x=>x.key===anchor),b=nodes.indexOf(n);
+if(!e.ctrlKey&&!e.metaKey)marked.clear();
+for(const x of nodes.slice(Math.min(a,b),Math.max(a,b)+1))if(x.f)marked.add(x.key)
+}else{
+if(!e.ctrlKey&&!e.metaKey)marked.clear();
+if(marked.has(n.key))marked.delete(n.key);else marked.add(n.key);
+anchor=n.key
+}
+chosen=n.key;showSelection()
+}
+function showSelection(){
+const many=marked.size>1;
+for(const tr of $('rows').querySelectorAll('tr[data-row]')){
+const n=nodes[+tr.dataset.row],on=n.folder?n.key===chosen:marked.has(n.key)||(!marked.size&&chosen===n.key);
+tr.classList.toggle('selected',on);tr.tabIndex=chosen===n.key?0:-1;tr.setAttribute('aria-selected',String(on))
+}
+if(many)$('matches').textContent=fmt(marked.size)+' selected';
+else $('matches').textContent=$('matches').dataset.totals||'';
+details()
+}
+function actionButton(label,fn,off=false,extra=''){
+const id=cmds.push(fn)-1;
+return `<button type="button" role="menuitem" data-cmd="${id}" ${off?'disabled':''} ${extra}>${esc(label)}</button>`
+}
+function submenu(label,items){
+return `<div class="fly">${actionButton(label,null,false,'aria-haspopup="menu" aria-expanded="false"')}<div class="flyList" role="menu" hidden>${items}</div></div>`
+}
+function showFly(panel){
+if(subpanel){
+subpanel.hidden=true;subpanel.previousElementSibling.setAttribute('aria-expanded','false')
+}
+subpanel=panel;if(!panel)return;
+const r=panel.parentElement.getBoundingClientRect();
+panel.hidden=false;panel.previousElementSibling.setAttribute('aria-expanded','true');
+panel.style.left=(r.right+panel.offsetWidth<innerWidth-5?r.right-2:Math.max(3,r.left-panel.offsetWidth+2))+'px';
+panel.style.top=Math.max(3,Math.min(innerHeight-panel.offsetHeight-5,r.top-4))+'px'
+}
+menu.onpointerover=e=>{
+const btn=e.target.closest('button');
+if(btn&&!btn.closest('.flyList'))showFly(btn.closest('.fly')?.querySelector('.flyList'))
+};
+menu.onclick=e=>{
+const btn=e.target.closest('button');if(!btn||btn.disabled)return;
+const fn=cmds[+btn.dataset.cmd];
+if(!fn){showFly(btn.nextElementSibling);subpanel.querySelector('button:not(:disabled)')?.focus();return}
+dismiss();if(!job&&!current().cleaned)fn()
+};
+menu.onkeydown=e=>{
+const btn=e.target.closest('button');if(!btn)return;
+const list=[...(btn.closest('.flyList')||menu).querySelectorAll('button:not(:disabled)')].filter(x=>x.closest('.flyList')===btn.closest('.flyList'));
+const pos=list.indexOf(btn);
+if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();list[(pos+(e.key==='ArrowDown'?1:list.length-1))%list.length]?.focus()}
+if(e.key==='ArrowRight'&&btn.nextElementSibling){e.preventDefault();btn.click()}
+if(e.key==='ArrowLeft'&&subpanel){e.preventDefault();subpanel.previousElementSibling.focus();showFly(null)}
+if(e.key==='Tab')dismiss()
+};
+function folderMenuAt(event,n){
+event.preventDefault();dismiss();
+if(job||current().cleaned){renderNotice('Actions unavailable during operations or after cleanup.');return}
+menuNode=n;cmds=[];
+if(!marked.has(n.key))newSelection(n);else{chosen=n.key;showSelection()}
+menuFiles=n.folder?folderItems(n):nodes.filter(x=>x.f&&(marked.has(x.key)||x===n)).map(x=>x.f);
+const list=menuFiles,priv=mode==='Explicit',group=n.standalone,sourceFolder=n.folder&&(mode==='Folders'||isDefault());
+let html='';
+if(n.folder){
+if(!isDefault()&&!group)html+=actionButton('Create subfolder',()=>startFolder(n));
+if(sourceFolder)html+=actionButton(group?'Remove Standalone':'Standalone',()=>standalone(n),!group&&!list.length);
+if(group)html+=actionButton('Backup',()=>backupSelected(list));
+if(!group&&!isDefault()&&n.depth>0&&mode!=='Explicit')html+=actionButton('Rename',()=>renameFolder(n));
+if(list.length)html+=actionButton('Copy to…',()=>copyTo(list))
+}else{
+const labels=[...new Set(['Favorites','Personal','Work','Travel',...list.flatMap(tags)])];
+const tagMenu=labels.map(tag=>actionButton((list.every(f=>tags(f).includes(tag))?'✓ ':'')+tag,()=>changeTag(list,tag))).join('')+
+actionButton('New tag…',()=>textEntry('New tag','',v=>changeTag(list,v)),false)+actionButton('Clear tags',()=>changeTag(list,''));
+const reasons=[...cats,'Motorcycles','ID or contract','Duplicate','Incomplete scan','Possible explicit'];
+html+=actionButton(list.length>1?'Backup ('+fmt(list.length)+')':'Backup',()=>backupSelected(list));
+html+='<hr>'+submenu('Tag',tagMenu);
+if(!priv)html+=submenu('Reason',reasons.map(r=>actionButton((list.every(f=>(f.reason||f.cat)===r)?'✓ ':'')+r,()=>setReason(list,r))).join(''));
+html+='<hr>';
+if(!priv)html+=actionButton('Rename',()=>renameFile(n.f),list.length!==1);
+html+=actionButton('Copy to…',()=>copyTo(list));
+html+='<hr>'+actionButton(priv?'Unmark as Explicit':'Mark as Explicit',()=>changePrivacy(list,priv),false,'class="restr"')
+}
+if(!html){renderNotice('No actions available for this folder.');return}
+menu.innerHTML=html;menu.hidden=false;
+menu.style.left=Math.max(0,Math.min(event.clientX,innerWidth-menu.offsetWidth-6))+'px';
+menu.style.top=Math.max(0,Math.min(event.clientY,innerHeight-menu.offsetHeight-6))+'px';
+menu.querySelector('button:not(:disabled)')?.focus({preventScroll:true})
+}
+function commitAction(list,message){
+for(const f of list)f.changed=true;
+update(current());marked.clear();saveState(message);drawTree();paintPanel();renderNotice(message)
+}
+function textEntry(title,initial,apply){
+modal(title,`<form id="actionForm"><input type="text" id="actionValue" aria-label="${esc(title)}" value="${esc(initial)}" required maxlength="100"><p id="actionError" class="restr" role="alert"></p><div class="row end"><button class="primary">Save</button></div></form>`);
+$('actionValue').select();
+$('actionForm').onsubmit=e=>{
+e.preventDefault();const v=$('actionValue').value.trim();
+const err=!v||/[\\/:*?"<>|\x00-\x1f,]/.test(v)||/[.]$/.test(v)||/^explicit$/i.test(v)?'Choose a valid, non-reserved name.':apply(v);
+if(err)$('actionError').textContent=err;else $('dialog').close()
+}
+}
+function changeTag(list,tag){
+const remove=list.every(f=>tags(f).includes(tag));
+for(const f of list)f.tag=tag?[...new Set([...tags(f).filter(t=>t!==tag),...(remove?[]:[tag])])].join(', '):'';
+commitAction(list,'Tags updated')
+}
+function setReason(list,r){
+if(r==='Possible explicit'){changePrivacy(list,false,true);return}
+for(const f of list){
+if(f.cat==='Explicit')continue;
+f.reason=r;
+if(cats.includes(r)){f.cat=r;delete f.content}
+else if(r==='Motorcycles'){f.cat=f.cat==='Review'?'Images':f.cat;f.content='Content/Motorcycles'}
+else f.cat='Review'
+}
+invalidate(current());commitAction(list,'Reason updated · '+r)
+}
+function changePrivacy(list,unmark,possible=false){
+if(unmark){
+modal('Unmark as Explicit?',`<p>Move ${fmt(list.length)} items to Review? Their names and original locations will be visible again. Previews and collections stay on hold until you approve their category.</p><div class="row end"><button onclick="$('dialog').close()">Cancel</button><button id="unmarkNow" class="primary">Move to Review</button></div>`);
+$('unmarkNow').onclick=()=>{
+for(const f of list){
+f.unmarked=true;f.name=f.originalName||f.name;f.path=f.originalPath||'Review';f.cat='Review';f.reason='Manual review';f.tag='';f.groups=[];delete f.protectedPath;delete f.alias
+}
+$('dialog').close();invalidate(current());commitAction(list,'Moved to Review')
+};return
+}
+for(const f of list){isolate(f);f.reason=possible?'Possible explicit':'Explicit'}
+invalidate(current());commitAction(list,'Isolated in Explicit')
+}
+function renameFile(f){
+textEntry('Rename virtual file',fileTitle(f),v=>{
+if(/[. ]$/.test(v)||/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(v))return 'Use a valid Windows filename.';
+if(current().items.some(x=>x!==f&&inScope(x)&&JSON.stringify(folders(x))===JSON.stringify(folders(f))&&fileTitle(x).toLowerCase()===v.toLowerCase()))return 'That filename already exists here.';
+f.alias=v===f.name?undefined:v;commitAction([f],'Virtual name saved · original unchanged')
+})
+}
+function renameFolder(n){
+textEntry('Rename virtual folder',n.name,v=>{
+const b=current(),next=[...n.parts.slice(0,-1),v],old=n.parts.join('/'),path=next.join('/');
+const list=folderItems(n);
+if(b.items.some(f=>inScope(f)&&begins(folders(f).map(x=>x.toLowerCase()),next.map(x=>x.toLowerCase())))||b.dirs.some(d=>d.mode===mode&&d.parts.join('/').toLowerCase()===path.toLowerCase()))return 'A folder with that name already exists.';
+if(list.some(f=>f.bundle))return 'Remove Standalone protection before renaming this branch.';
+const replace=x=>x===old||x.startsWith(old+'/')?path+x.slice(old.length):x;
+for(const f of list){
+const before=folders(f);
+if(mode==='Folders')f.virtualFolder=next.concat(before.slice(n.parts.length));
+else if(n.parts[0]==='Content')f.content=replace(before.join('/'));
+else if(n.parts[0]==='Timeline')f.timeline=replace(before.join('/'));
+else{
+const g=f.groups.find(x=>x===filter||x.startsWith(filter+'/'));
+f.groups=f.groups.map(replace);
+for(const p of f.placements||[]){
+if(p.group===g&&begins([...g.split('/'),...p.parts],n.parts)&&g.split('/').length<n.parts.length)p.parts=next.concat(before.slice(n.parts.length)).slice(g.split('/').length);
+p.group=replace(p.group)
+}
+}
+f.changed=true
+}
+if(mode==='Collections'){b.collections=b.collections.map(replace);filter=replace(filter)}
+for(const d of b.dirs)if(d.mode===mode&&begins(d.parts,n.parts))d.parts=next.concat(d.parts.slice(n.parts.length));
+if(!b.dirs.some(d=>d.mode===mode&&d.parts.join('/')===path))b.dirs.push({mode,parts:next});
+afterChange(next,'d'+JSON.stringify(next),'Virtual folder renamed')
+})
+}
+function standalone(n){
+if(job||current().cleaned)return;
+const b=current(),parts=n.parts;
+if(n.standalone){
+const list=b.items.filter(f=>JSON.stringify(f.bundle)===JSON.stringify(parts));
+for(const f of list)delete f.bundle;
+invalidate(b);commitAction(list,'Standalone removed · individual items restored');return
+}
+const list=b.items.filter(f=>begins([f.root,...(f.originalPath||f.path).split('/')],parts));
+const physical=new Set(list);
+if(!list.length||list.some(f=>!eligible(f)||f.bundle)||folderItems(n).some(f=>!physical.has(f))){
+modal('Cannot group this folder','<p>Choose an original source folder without held, isolated, virtually moved-in or already grouped items. The folder was left unchanged.</p>');return
+}
+for(const f of list)f.bundle=parts.slice();
+invalidate(b);commitAction(list,'Standalone · simulated .burrowstandalone marker')
+}
+function backupSelected(list){
+const b=current();
+if(job||b.cleaned||!list.length)return;
+if(list.some(f=>f.cat==='Review'||b.skipped.has(f.id)||!inScope(f))){renderNotice('Resolve held or skipped files before backing up this selection.');return}
+const pending=list.filter(f=>needsCopy(b,f));
+for(const f of list)b.checked.delete(f.id);
+if(pending.length)beginBackup(b,pending,list.slice());else startPhase(b,'verify',list)
+}
+function copyTo(list){
+if(!list.length||list.some(f=>f.cat==='Review'||current().skipped.has(f.id))){renderNotice('Resolve held or skipped files first.');return}
+modal('Copy to…',`<p>Simulate copying ${fmt(list.length)} files with their folder structure. Source files stay in place. This export does not count as a backup.</p><p style="overflow-wrap:anywhere">${esc(outputPath(list[0]))}${list.length>1?' and '+fmt(list.length-1)+' more':''}</p>
+<div class="row"><button id="chooseExport">${icon('open')} Choose folder…</button><span id="exportLabel"></span></div>
+<p id="exportError" class="restr"></p><div class="row end"><button id="exportGo" class="primary" disabled>Simulate copy</button></div>`);
+let dest='';
+function choose(name){dest=name;$('exportLabel').textContent=name;$('exportGo').disabled=!name}
+$('chooseExport').onclick=async()=>{
+try{
+if(!window.showDirectoryPicker){$('exportFolder').click();return}
+const h=await window.showDirectoryPicker({mode:'read'});choose(h.name)
+}catch(e){if(e.name!=='AbortError')$('exportFolder').click()}
+};
+$('exportFolder').onchange=e=>{choose(e.target.files[0]?.webkitRelativePath.split('/')[0]||'');e.target.value=''};
+$('exportGo').onclick=()=>{
+if(!dest||job)return;
+const b=current(),out=new Map(list.map(f=>[f.id,dest+'\\'+outputPath(f)])),names=[...out.values()].map(s=>s.toLowerCase());
+if(new Set(names).size!==names.length||names.some(k=>b.exports.has(k))){$('exportError').textContent='Destination conflict. Choose another folder. Nothing was overwritten.';return}
+$('dialog').close();startPhase(b,'export',list);job.dest=dest;job.names=out;job.staging=new Map();paintProgress()
+}
+}
+document.addEventListener('pointerdown',e=>{if(!menu.contains(e.target))dismiss()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')dismiss()});
+window.addEventListener('scroll',e=>{if(!(e.target instanceof Node)||!menu.contains(e.target))dismiss()},true);
+window.addEventListener('blur',dismiss);
+function startFolder(parent){
+dismiss();
+if(!parent?.folder||parent.standalone||isDefault())return;
+modal('Create subfolder',`<p>Inside <b>${esc(parent.parts.join(' / '))}</b></p>
+<form id="folderForm"><input type="text" style="width:100%" id="folderName" placeholder="Subfolder name" maxlength="80" autocomplete="off" required>
+<p class="restr" id="folderError" role="alert"></p><div class="row end"><button type="button" onclick="$('dialog').close()">Cancel</button><button class="primary">Create subfolder</button></div></form>`);
+$('folderName').focus();
+$('folderForm').onsubmit=e=>{
+e.preventDefault();
+const name=$('folderName').value.trim(),parts=[...parent.parts,name],path=parts.join('/'),b=current();
+if(!name||/[\\/:*?"<>|\x00-\x1f]/.test(name)||/[. ]$/.test(name)||/^explicit$/i.test(name)){
+$('folderError').textContent='Use a folder name without reserved characters or the name Explicit.';return
+}
+const existing=[...parent.kids.keys(),...parent.files.map(x=>x.name)];
+if(existing.some(x=>x.toLowerCase()===name.toLowerCase())||b.dirs.some(d=>d.mode===mode&&d.parts.join('/').toLowerCase()===path.toLowerCase())||
+(mode==='Collections'&&b.collections.some(c=>c.toLowerCase()===path.toLowerCase()))){
+$('folderError').textContent='That name is already in use here.';return
+}
+b.dirs.push({mode,parts});
+if(mode==='Collections'&&!['Content','Timeline'].includes(parts[0]))b.collections.push(path);
+$('dialog').close();afterChange(parts,'d'+JSON.stringify(parts),'Subfolder created')
+}
+}
+function afterChange(parts,key,text){
+q='';notice='';chosen=key;
+for(let i=1;i<=parts.length;i++){
+const k='d'+JSON.stringify(parts.slice(0,i));closed.delete(k);closed.add('+'+k)
+}
+render();saveState(text);$('rows').querySelector('.selected')?.scrollIntoView({block:'nearest'})
+}
+function allowDrop(f,n){
+return !isDefault()&&n?.folder&&!n.standalone&&inScope(f)&&((mode==='Explicit'&&f.cat==='Explicit')||(eligible(f)&&mode!=='Explicit'));
+}
+function assignFolder(f,n){
+if(job||current().cleaned)return;
+if(!allowDrop(f,n))return;
+const parts=n.parts,path=parts.join('/'),b=current();
+if(mode==='Collections'){
+const root=parts[0];
+if(root==='Content'){
+if(parts.length<2){renderNotice('Choose a category inside Content.');return}
+f.content=path
+}else if(root==='Timeline'){
+if(parts.length<2){renderNotice('Choose a folder inside Timeline.');return}
+f.timeline=path
+}else{
+const old=f.groups.find(x=>x===filter||x.startsWith(filter+'/'));
+if(old&&(path===old||path.startsWith(old+'/'))){
+f.placements=(f.placements||[]).filter(p=>p.group!==old);
+f.placements.push({group:old,parts:parts.slice(old.split('/').length)})
+}else{
+f.groups=[...new Set([...f.groups.filter(x=>x!==old),path])];
+f.placements=(f.placements||[]).filter(p=>p.group!==old&&p.group!==path);
+if(!b.collections.includes(path))b.collections.push(path)
+}
+}
+}else if(mode==='Explicit')f.protectedPath=parts;
+else f.virtualFolder=parts;
+f.changed=true;afterChange(parts,'f'+f.id,'Virtual category updated')
+}
+function wireTree(){
+const body=$('rows');
+const rowOf=e=>e.target.closest('tr[data-row]');
+const entry=e=>nodes[rowOf(e)?.dataset.row];
+body.oncontextmenu=e=>{const n=entry(e);if(n)folderMenuAt(e,n)};
+body.ondragstart=e=>{
+const n=entry(e);if(job||isDefault()||!n?.f||n.f.cat==='Review'){e.preventDefault();return}
+drag=n.f;e.dataTransfer.setData('application/x-bitburrow-item',String(drag.id));e.dataTransfer.effectAllowed='move';
+rowOf(e).classList.add('dragging')
+};
+function clear(){body.querySelectorAll('.dropTarget,.dragging').forEach(r=>r.classList.remove('dropTarget','dragging'));drag=null}
+body.ondragend=clear;
+body.ondragover=e=>{
+if(!drag)return;
+const n=entry(e),row=rowOf(e);
+if(allowDrop(drag,n)){
+e.preventDefault();e.dataTransfer.dropEffect='move';row.classList.add('dropTarget')
+}else e.dataTransfer.dropEffect='none'
+};
+body.ondragleave=e=>{const r=rowOf(e);if(r&&!r.contains(e.relatedTarget))r.classList.remove('dropTarget')};
+body.ondrop=e=>{
+if(!drag)return;
+e.preventDefault();e.stopPropagation();
+const f=drag,n=entry(e);clear();assignFolder(f,n)
+}
+}
+function restoreState(data){
+const b=backups[data.index];
+if(!b||data.name!==b.name)return;
+b.dirs=data.dirs;b.collections=data.collections;
+for(const root of data.additionalRoots){
+if(!b.scanned.has(root)){append(b,root,120,0,1.6,0,2);b.scanned.add(root)}
+}
+for(const patch of data.edits){
+const f=b.items[patch.id-1];if(!f)continue;
+if(patch.cat==='Explicit'){isolate(f);f.changed=true;f.protectedPath=patch.protectedPath;f.tag=patch.tag||'';f.reason=patch.reason;continue}
+if(f.cat==='Explicit'){if(!patch.unmarked)continue;f.name=f.originalName;f.path=f.originalPath}
+if(patch.tag===undefined)delete patch.tag;
+Object.assign(f,patch)
+}
+update(b)
+}
+function snapshot(b){
+return {index:backups.indexOf(b),name:b.name,dirs:b.dirs,collections:b.collections,additionalRoots:[...b.scanned].filter(x=>!b.initialRoots.has(x)),
+edits:b.items.filter(f=>f.content||f.timeline||f.virtualFolder||f.protectedPath||f.changed).map(f=>({
+id:f.id,cat:f.cat,groups:f.groups,tag:f.tag,reason:f.reason,alias:f.alias,bundle:f.bundle,unmarked:f.unmarked,placements:f.placements,changed:true,content:f.content,timeline:f.timeline,virtualFolder:f.virtualFolder,protectedPath:f.protectedPath
+}))}
+}
+function saveState(text='Changes saved'){
+const feedback=$('storageStatus');
+if(!db){feedback.textContent='Database unavailable · session only';return}
+feedback.textContent='Saving…';
+try{
+const tx=db.transaction('categories','readwrite');tx.objectStore('categories').put(snapshot(current()));
+tx.oncomplete=()=>{feedback.textContent=text+' · saved locally'};
+tx.onabort=()=>{feedback.textContent='Save failed · session only'}
+}catch{feedback.textContent='Save failed · session only'}
+}
+function resetDemo(){
+if(!db){location.reload();return}
+const tx=db.transaction('categories','readwrite');tx.objectStore('categories').clear();
+tx.oncomplete=()=>location.reload();tx.onabort=()=>{$('storageStatus').textContent='Reset failed'}
+}
+function readyPreview(){
+for(const b of backups)seedRecords(b);
+render()
+}
+function init(){
+const fallback=()=>{db=null;$('storageStatus').textContent='Database unavailable · session only';readyPreview()};
+try{
+const request=indexedDB.open('BitBurrow-Workspace-Preview-3',1);
+request.onupgradeneeded=()=>request.result.createObjectStore('categories',{keyPath:'index'});
+request.onerror=fallback;
+request.onsuccess=()=>{
+db=request.result;
+const read=db.transaction('categories').objectStore('categories').getAll();
+read.onerror=fallback;
+read.onsuccess=()=>{read.result.forEach(restoreState);readyPreview()}
+}
+}catch{fallback()}
+}
+init();
+
+</script></body></html>

@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>BitBurrow — Backup dashboard</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#142e40;background:#f3f6f8;font:15px/1.45 "Segoe UI",system-ui,sans-serif;font-variant-numeric:tabular-nums;--green:#006f61;--line:#dae3e8;--muted:#52697a;--blue:#4979ad;--teal:#07947f}
+button,select{font:inherit;font-weight:600;cursor:pointer;color:inherit;padding:10px 16px;display:inline-flex;align-items:center;justify-content:center;gap:9px;border:1px solid #bacbd4;background:white;border-radius:0}
+button:hover,select:hover{background:#edf6f6;border-color:var(--green)}button:focus-visible,select:focus-visible{outline:3px solid #e6a630;outline-offset:2px}button:disabled{opacity:.55;cursor:default}
+.primary{background:var(--green);border-color:var(--green);color:white}.primary:hover{background:#00584d}.link{background:none;border-color:transparent;color:var(--green);padding:6px 8px}svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.75;stroke-linecap:round;stroke-linejoin:round;flex:none}
+header{background:#112b3b;color:white}.wrap{width:min(1180px,92%);margin:auto}.row,nav,.brand,.legend,.actions,footer{display:flex;align-items:center;gap:14px}.spread{justify-content:space-between}.brand{font-size:21px;font-weight:650;gap:10px;margin-right:28px;letter-spacing:-.6px}.brand svg{width:29px;height:29px;color:#75dfc5}
+nav button{background:none;color:#c5d6e0;padding:19px 14px 16px;border:0;border-bottom:3px solid transparent}nav button.active,nav button:hover{border-color:#76dfc6;background:#1a3b4e;color:white}.demo{margin-left:auto;font-size:13px;color:#b8cbd8}
+h1,h2,h3,p{margin:0}h1{font-size:30px;letter-spacing:-.9px;line-height:1.2;font-weight:650}h2{font-size:19px;letter-spacing:-.3px;font-weight:650}h3{font-size:16px;font-weight:650}p,small,footer{color:var(--muted);font-size:14px}p{margin-top:5px}.heading{margin:29px 0 23px}.heading .primary{padding:12px 20px}
+.grid{display:grid;grid-template-columns:1.1fr 1fr;gap:20px;align-items:stretch}
+section,dialog{background:white;border:1px solid var(--line);padding:24px 26px;box-shadow:0 2px 4px #16344204;min-width:0}
+select{max-width:100%;padding-right:24px;font-size:16px}.path{font-size:13px;overflow-wrap:anywhere}
+.chart{display:flex;align-items:center;gap:clamp(20px,3vw,54px);margin:26px 0 22px}.donut{position:relative;width:min(42%,202px);aspect-ratio:1;flex:none}.donut svg{width:100%;height:100%;transform:rotate(-90deg);stroke-width:14;stroke-linecap:butt}.middle{position:absolute;inset:0;display:grid;place-content:center;text-align:center}.middle strong{font-size:clamp(23px,2.4vw,36px);line-height:1.2;letter-spacing:-1px}.middle small{font-size:13px;margin-top:3px}
+.key{flex:1}.key strong{display:block;font-size:26px;line-height:1.2;margin-left:20px}.key>div+div{margin-top:18px}.legend{gap:9px;font-size:14px;color:var(--muted)}.chip{width:11px;height:11px;display:inline-block;background:var(--blue)}.done{background:var(--teal)}.stat{border-top:1px solid var(--line);padding-top:16px;font-size:14px}
+.bars{margin:16px -12px 0}.bar{width:100%;display:block;padding:11px 12px;border:1px solid transparent;text-align:left;font-size:14px}.bar[aria-pressed=true]{background:#eef6fa;border-left:3px solid var(--blue);padding-left:10px}.bar:hover{border-color:#abc3d2}.track{display:flex;width:100%;height:10px;background:#e8eef2;margin-top:8px}.track span{height:100%;display:block}.money{font-weight:500;white-space:nowrap}.money b{color:var(--green)}.legendrow{margin-top:16px;flex-wrap:wrap;gap:18px}.legendrow .legend{font-size:13px}
+.recommend{margin-top:20px;padding-top:20px;padding-bottom:8px}.actions{padding:17px 0;gap:16px}.actions+.actions{border-top:1px solid var(--line)}.actions button{margin-left:auto;white-space:nowrap}.symbol{display:grid;place-items:center;width:42px;height:42px;background:#e4f4ef;color:var(--green);flex:none}.amber{background:#fff3dd;color:#9e6200}.actions p{margin-top:2px}
+footer{justify-content:space-between;margin:11px 0 25px;font-size:13px}.sourceGrid{grid-template-columns:1.25fr 1fr}.drop{text-align:center;background:#f6fafb;border:1px dashed #97b4c3;margin:21px 0 12px;padding:24px 10px}.drop.over{background:#e2f5ee;border-color:var(--green)}.drop svg{width:22px;height:22px}.item{padding:14px 0;border-bottom:1px solid var(--line);overflow-wrap:anywhere}.item:last-child{border:0}.item>span:first-of-type{flex:1}.item .link{margin-left:auto}.summary{background:#eff7f5;padding:16px;margin:18px 0;color:#17554d}.wide{width:100%}.back{margin-top:20px;padding-left:0}.back+.heading{margin-top:12px}dialog{width:min(500px,92vw);color:inherit;box-shadow:0 20px 70px #112b3b38}dialog::backdrop{background:#10293880}dialog p{margin:14px 0}.end{justify-content:flex-end;margin-top:18px;flex-wrap:wrap}.notice{font-size:14px;padding:13px 15px;border-left:3px solid var(--teal);background:#e5f4ee;margin-bottom:16px}#msg{color:#995419}
+@media(max-width:980px){.grid{grid-template-columns:1fr}.chart{justify-content:center}.key{flex:0 1 230px}.wrap{max-width:710px}.middle strong{font-size:32px}.demo{display:none}}
+@media(max-width:600px){.brand{font-size:16px;margin:0;gap:4px}.brand svg{width:21px}nav{gap:4px}nav button{font-size:13px;padding:15px 7px}section{padding:18px 15px}.heading,.actions,.choice,footer{align-items:flex-start;flex-wrap:wrap}.actions{display:grid;grid-template-columns:auto 1fr}.actions button{grid-column:2;margin:0;justify-self:start}.chart{gap:14px}.middle strong{font-size:22px}.middle small{font-size:11px}.key strong{font-size:22px}.legend{font-size:13px}.bar{font-size:13px}.stat{flex-wrap:wrap}.symbol{width:30px;height:30px}h1{font-size:26px}.heading{margin:20px 0}.choice{gap:8px}.bar .row{gap:5px;flex-wrap:wrap}.middle small{max-width:82px}footer{gap:3px}}
+</style></head>
+<body><header><nav class="wrap"><div class="brand"><svg viewBox="0 0 28 28"><path d="M14 1 27 14 14 27 1 14Z M14 7 21 14 14 21 7 14Z" fill="currentColor" fill-rule="evenodd" stroke="none"/></svg>BitBurrow</div><button id="dash" onclick="go(false)">Dashboard</button><button id="collect" onclick="go(true)">Collect files</button><span class="demo">Interactive preview · Sample data</span></nav></header>
+<main id="main" class="wrap"></main><footer class="wrap"><span>Prototype only · All counts are simulated. No files are copied, moved or uploaded.</span><button class="link" onclick="location.reload()">Reset demo</button></footer>
+<dialog id="dialog"></dialog><input type="file" id="fallback" webkitdirectory multiple hidden>
+<script>
+const $=id=>document.getElementById(id);
+const paths={add:'M12 5v14M5 12h14',drive:'M5 4h14l3 11v5H2v-5L5 4ZM2 15h20M6 17.5h1m3 0h1',folder:'M2 6V4h7l3 3h10v13H2V6Z',alert:'M12 8v5m0 3v.2M12 2 1 21h22L12 2Z',check:'m5 12 4 4L20 5',copy:'M8 8h13v13H8zM4 16H3V3h13v1',arrow:'M19 12H5m7-7-7 7 7 7',close:'M6 6l12 12M6 18 18 6',open:'M2 10V5h7l3 3h8v3M2 10v10h18l3-9H5l-3 9'};
+const icon=k=>'<svg aria-hidden="true" viewBox="0 0 24 24"><path d="'+paths[k]+'"/></svg>';
+const fmt=n=>n.toLocaleString('en-US'),gb=n=>Number(n.toFixed(2)).toLocaleString('en-US')+' GB';
+const esc=s=>s.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+const backups=[
+{name:'Backup A',path:'E:\\',total:2045,copied:35,size:24.8,used:0.6,held:6},
+{name:'Family archive',path:'F:\\Family',total:13542,copied:13542,size:86.2,used:86.2,held:0},
+{name:'Laptop',path:'E:\\Laptop',total:4810,copied:3642,size:43.5,used:29.3,held:0},
+{name:'Downloads',path:'Downloads',total:642,copied:516,size:6.4,used:4.7,held:3}
+];
+backups.forEach(b=>{b.sources=[];b.batch=0});
+let idx=0,collecting=false,notice='';
+const current=()=>backups[idx], pending=b=>b.total-b.copied, ready=b=>pending(b)-b.held;
+const selector=()=>`<select aria-label="Select backup" onchange="selectBackup(+this.value)">`+backups.map((b,i)=>`<option value="${i}" ${idx===i?'selected':''}>${b.name}</option>`).join('')+'</select>';
+function selectBackup(i){idx=i;notice='';render()}
+function go(value){collecting=value;notice='';render();window.scrollTo(0,0)}
+function render(){
+$('dash').className=collecting?'':'active';$('collect').className=collecting?'active':'';
+$('main').innerHTML=collecting?collection(current()):dashboard(current());
+if(collecting)wireDrop()
+}
+const legend=(done,text)=>`<span class="legend"><i class="chip ${done?'done':''}"></i>${text}</span>`;
+function dashboard(b){
+const fraction=100*b.copied/b.total,max=Math.max(...backups.map(x=>x.size));
+return `<div class="heading row spread"><div><h1>Backup dashboard</h1><p>${gb(backups.reduce((s,x)=>s+x.used,0))} copied across ${backups.length} backups</p></div>
+<button class="primary" onclick="go(true)">${icon('add')} Collect files for ${b.name}</button></div>
+${notice?'<div role="status" class="notice">'+notice+'</div>':''}
+<div class="grid">
+<section><div class="row spread choice"><h2>Copy progress</h2>${selector()}</div>
+<div class="chart"><div class="donut"><svg viewBox="0 0 120 120" aria-hidden="true"><circle cx="60" cy="60" r="52" stroke="var(--blue)"/><circle cx="60" cy="60" r="52" pathLength="100" stroke="var(--teal)" stroke-dasharray="${fraction} 100"/></svg>
+<div class="middle"><strong>${fmt(b.total)}</strong><small>Virtually collected</small></div></div>
+<div class="key"><div>${legend(false,'Not yet copied')}<strong>${fmt(pending(b))}</strong></div><div>${legend(true,'Copied')}<strong>${fmt(b.copied)}</strong></div></div></div>
+<div class="stat row spread"><span class="row">${icon('drive')} ${b.path}</span><b>${Number(fraction.toFixed(1))}% copied</b></div></section>
+<section><h2>Storage by backup</h2><p>Copied size / total collection size</p><div class="bars">
+${backups.map((x,i)=>`<button class="bar" onclick="selectBackup(${i})" aria-pressed="${i===idx}"><span class="row spread"><span>${x.name}</span><span class="money"><b>${gb(x.used)}</b> / ${gb(x.size)}</span></span><span class="track"><span class="done" style="width:${100*x.used/max}%"></span><span class="chip" style="width:${100*(x.size-x.used)/max}%"></span></span></button>`).join('')}
+</div><div class="row legendrow">${legend(true,'Copied')}${legend(false,'Not yet copied')}</div></section></div>
+<section class="recommend"><h2>Recommended actions · ${b.name}</h2>
+${b.held?action('alert','Review '+b.held+' uncertain files','These files are on hold until you choose a category.','Review files','reviewFiles()'):''}
+${ready(b)?action('copy',fmt(ready(b))+' files ready to copy','Create a physical copy in '+b.path+(b.path.endsWith('\\')?'':'\\')+'.bitburrow\\Backup. Originals stay in place.','Back up ready files','copyFiles()',true):''}
+${!pending(b)?action('check','All files copied','You can collect more files whenever you’re ready.','Collect files','go(true)'):''}
+</section>`
+}
+function action(k,title,sub,button,handler,primary=false){
+return `<div class="actions"><span class="symbol ${k==='alert'?'amber':''}">${icon(k)}</span><div><h3>${title}</h3><p>${sub}</p></div><button class="${primary?'primary':''}" onclick="${handler}">${button}</button></div>`}
+function modal(title,body){$('dialog').innerHTML=`<div class="row spread"><h2>${title}</h2><button class="link" aria-label="Close" onclick="$('dialog').close()">${icon('close')}</button></div>`+body;$('dialog').showModal()}
+function finish(text){$('dialog').close();notice=text;render()}
+function reviewFiles(){
+const b=current();
+modal('Review '+b.held+' files',`<p>Preview hidden for privacy. Choose a virtual category for each sample file or leave it on hold.</p>`+Array.from({length:b.held},(_,i)=>`<label class="row spread item">File ${i+1}<select aria-label="File ${i+1}"><option>On hold</option><option>Private</option><option>Photos</option><option>Documents</option><option>Other</option></select></label>`).join('')+'<div class="row end"><button class="primary" onclick="applyReview()">Save decisions</button></div>')
+}
+function applyReview(){
+const b=current(),resolved=Array.from($('dialog').querySelectorAll('select')).filter(s=>s.selectedIndex>0).length;
+b.held-=resolved;finish(fmt(resolved)+' files released for backup. No files copied.')
+}
+function copyFiles(){const b=current();
+modal('Back up '+fmt(ready(b))+' files?',`<p>${b.name} · ${b.path}</p><p>${b.held?b.held+' uncertain files will remain on hold. ':''}Originals will stay in place.</p><p>This simulation only updates the dashboard.</p><div class="row end"><button onclick="$('dialog').close()">Cancel</button><button class="primary" onclick="simulateCopy()">Simulate backup</button></div>`)}
+function simulateCopy(){const b=current(),n=ready(b);b.used+=(b.size-b.used)*n/pending(b);b.copied+=n;finish('Simulation complete. '+fmt(n)+' files marked as copied in '+b.name+'.')}
+function collection(b){
+const n=b.sources.length||1;
+return `<button class="link back" onclick="go(false)">${icon('arrow')} Dashboard</button>
+<div class="heading row spread"><div><h1>Collect files</h1><p>Organize files virtually before making a backup copy.</p></div>${selector()}</div>
+<div class="grid sourceGrid"><section><div class="row spread"><h2>Source folders</h2><small>${b.sources.length} added</small></div>
+<div class="drop" id="drop"><button onclick="openFolder()">${icon('open')} Open folder…</button><p>or drop one or more folders here</p><p id="msg" role="status"></p></div>
+${b.sources.length?b.sources.map((s,i)=>`<div class="row item">${icon('folder')}<span>${esc(s.name)}</span><button class="link" aria-label="Remove folder ${i+1}" onclick="removeSource(${i})">Remove</button></div>`).join(''):`<div class="row item">${icon('drive')}<span><b>${b.path}</b><p>With no added sources, the backup folder itself is scanned.</p></span></div>`}
+<p>Browser preview shows folder names only. File counts and categories are examples.</p></section>
+<section><h2>Virtual collection preview</h2><p>${b.name} · ${b.path}</p>
+${[['Photos',78],['Videos',24],['Documents',16],['Needs review',2]].map(([name,count])=>`<div class="row spread item"><span>${name}</span><b>${fmt(n*count)}</b></div>`).join('')}
+<div class="summary"><b>${fmt(n*120)} sample files · ${gb(n*1.6)}</b><p>Collecting adds references only. You choose when to copy.</p></div>
+<button class="primary wide" onclick="addCollection()">Add to virtual collection</button></section></div>`
+}
+function addCollection(){
+const b=current(),n=b.sources.length||1;
+b.total+=120*n;b.size+=1.6*n;b.held+=2*n;
+collecting=false;notice=fmt(120*n)+' sample files added to '+b.name+' virtually. No files copied.';render();window.scrollTo(0,0)
+}
+function removeSource(i){current().sources.splice(i,1);render()}
+async function addSources(entries,b){
+let message='';
+for(const entry of entries){
+if(!entry||entry.kind!=='directory'){message='Choose folders only.';continue}
+let exists=false;
+for(const item of b.sources){
+if(entry.isSameEntry&&item.isSameEntry?await entry.isSameEntry(item):entry.name===item.name){exists=true;break}
+}
+if(!exists)b.sources.push(entry);else message='This folder is already listed.'
+}
+if(collecting&&b===current()){render();$('msg').textContent=message}
+}
+let pickerBackup;
+async function openFolder(){
+const b=current();
+if(window.showDirectoryPicker){
+try{const handle=await window.showDirectoryPicker({mode:'read'});await addSources([handle],b);return}
+catch(e){if(e.name==='AbortError')return;if(e.name!=='SecurityError'){ $('msg').textContent='Folder unavailable. Try dropping it here.';return }}
+}
+pickerBackup=b;$('fallback').click()
+}
+$('fallback').onchange=e=>{
+const names=new Set(Array.from(e.target.files,f=>f.webkitRelativePath.split('/')[0]));e.target.value='';
+addSources([...names].map(name=>({name,kind:'directory'})),pickerBackup)
+};
+function wireDrop(){
+const drop=$('drop'),b=current();
+drop.ondragover=e=>{e.preventDefault();drop.classList.add('over')};
+drop.ondragleave=()=>drop.classList.remove('over');
+drop.ondrop=async e=>{
+e.preventDefault();drop.classList.remove('over');
+try{
+const entries=await Promise.all(Array.from(e.dataTransfer.items,item=>{
+if(item.getAsFileSystemHandle)return item.getAsFileSystemHandle();
+const file=item.webkitGetAsEntry?.();return file?.isDirectory?{name:file.name,kind:'directory'}:null
+}));await addSources(entries,b)
+}catch{$('msg').textContent='Could not add these folders. Use Open folder instead.'}
+}
+}
+window.addEventListener('dragover',e=>e.preventDefault());window.addEventListener('drop',e=>e.preventDefault());
+render();
+</script></body></html>
