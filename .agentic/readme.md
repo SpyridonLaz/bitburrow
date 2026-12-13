@@ -17,12 +17,12 @@ One person (the owner) backing up a personal Windows PC — photos, videos, docu
 | Classification | Local ONNX models flag Explicit and Motorcycles; uncertain items go to review | must |
 | Review queue | Decide on uncertain media, scans, IDs, contracts and duplicates; decisions remembered by source + SHA-256 | must |
 | Collections | Default (source hierarchy) and custom virtual collections, aliases, tags | must |
-| Catalog search & timeline | Search by date, path, filename, tag; ten-year photo/video timeline | must |
-| Storage analytics | 14-day transfer chart, backup type distribution | should |
+| Catalog search | Search by date, path, filename, tag; Timeline collection by year | must |
 | Monitoring | Rescan when sources change while the app is open | should |
 | Copy to… | Export a verified independent copy of a selection | should |
 | Physical organization / migration | Apply a virtual structure to real files | later — locked (`../docs/BitBurrow_PLAN.md`) |
 
+**Parked:** see `proposed.md`.
 **Out of scope:** cloud sync, encryption of the catalog, deleting originals automatically.
 
 ## Status

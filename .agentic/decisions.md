@@ -5,8 +5,6 @@ Never re-propose a rejected or superseded idea without new information.
 ## Open (ask the user; recommendation in brackets)
 | Question | Options |
 |---|---|
-| `../CLAUDE.md` still describes "BitBurrow 2.5" behaviour (Index symlink snapshots, Explorer integration, tray) while `../docs/refactor-plan.md` (Dec 13) redefines the flows. Which wins where they disagree? | **[refactor-plan for screens and flows; CLAUDE.md for safety and archive-layout rules]** · CLAUDE.md always · refactor-plan always |
-| Keep the legacy WPF app (`build.ps1 -Legacy`, `src/App.cs`, `*.xaml`, `Tray.cs`) buildable? | **[Keep until the egui desktop covers tray and schedules]** · Remove now |
 
 ## Standing
 | Date | Decision | Why |
@@ -15,10 +13,13 @@ Never re-propose a rejected or superseded idea without new information.
 | 2026-12-13 | Public GitHub repo `SpyridonLaz/bitburrow`; releases via the launcher workflow | Launcher downloads releases without sign-in |
 | 2026-12-14 | Version renumbered to 0.3.0; releases v3.0.0 and v3.0.0-preview.1 deleted | The launcher always picks the highest SemVer |
 | 2026-12-14 | Loose docs moved to `docs/`; knowledge files in `.agentic/` | Tidy root |
+| 2026-12-14 | `../docs/refactor-plan.md` wins over the 2.5 spec in `../CLAUDE.md`; superseded 2.5 ideas kept in `proposed.md` | User choice |
+| 2026-12-14 | Keep the legacy WPF app buildable until the egui desktop covers tray and schedules | User choice |
 | (spec) | Physical organization / migration of real archives stays locked | `../CLAUDE.md`: no destructive migration authorized |
 
 ## Superseded
 | Was | Replaced by |
 |---|---|
 | Version "3.0.0-preview.1" / "3.0.0" | 0.3.0 |
+| 2.5 Index snapshots, Explorer integration, Analytics layout, timeline, People/landscape tags, tray exit | Refactor plan (ideas kept in `proposed.md`) |
 | WPF dashboard as the main UI | egui desktop (WPF kept as `-Legacy`) |
