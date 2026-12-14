@@ -1,11 +1,18 @@
 {
-  "id": "bitburrow",
   "name": "BitBurrow",
   "tagline": "Organize files into virtual collections and verify your backups.",
-  "description": "BitBurrow is a local, one-way backup tool for Windows. It scans source folders, copies new and changed files to an external drive or folder under .bitburrow\\Backup, and verifies every copy with SHA-256. Originals are never deleted, and deleted sources and older versions are kept. Files are sorted into categories (Images, Videos, Documents, Software, Generic), with on-device media classification, and uncertain items, scans, IDs, contracts and duplicates are held for review. A local SQLite catalog lets you search by date, path, filename and tag, browse a photo/video timeline, build virtual collections and see storage analytics. Nothing leaves your computer.",
-  "repo": "SpyridonLaz/bitburrow",
-  "publisher": "SpyridonLaz",
-  "color": "#006F61",
+  "description": "BitBurrow is a local, one-way backup tool for Windows. It scans source folders, copies new and changed files to an external drive or folder under .bitburrow\\Backup, and verifies every copy with SHA-256. Originals are never deleted, and deleted sources and older versions are kept.\n\nFiles are sorted into categories with on-device media classification, and a local SQLite catalog lets you search, browse a timeline, build virtual collections and see storage analytics. Nothing leaves your computer.",
+  "features": [
+    { "title": "Verified copies", "text": "New and changed files are copied to an external drive or folder and every copy is checked with SHA-256." },
+    { "title": "Nothing is deleted", "text": "Originals are never touched; deleted sources and older versions are kept in the backup." },
+    { "title": "Automatic sorting", "text": "Files are sorted into Images, Videos, Documents, Software and Generic, with media classification on your device." },
+    { "title": "Review queue", "text": "Uncertain items, scans, IDs, contracts and duplicates are held for you to review before they are filed." },
+    { "title": "Search and timeline", "text": "A local catalog to search by date, path, filename and tag, and a photo and video timeline." },
+    { "title": "Virtual collections", "text": "Group files into collections without moving them, and see storage analytics by type, tag or folder." },
+    { "title": "Watches for changes", "text": "Monitors source folders while open and can rescan the current backup when they change." },
+    { "title": "Fully local", "text": "Catalog and files stay on your computer; nothing is uploaded." }
+  ],
+  "platforms": ["Windows"],
   "exe": "bitburrow.exe",
-  "icon": "catalog/icons/bitburrow.png"
+  "icon": "assets/launcher-icon.png"
 }
