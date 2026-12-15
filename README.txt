@@ -1,4 +1,4 @@
-BitBurrow 0.4.0   /   Windows x64
+BitBurrow 0.5.0   /   Windows x64
 
 BitBurrow is a local, one-way backup tool for Windows. It scans source
 folders, copies new and changed files to an external drive or folder under
