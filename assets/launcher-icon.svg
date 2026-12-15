@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 100 100">
-  <title>BitBurrow - Midnight Merge</title>
+  <title>BitBurrow - Sentinel</title>
   <defs>
     <linearGradient id="background" x2=".4" y2="1">
-      <stop stop-color="#283552"/>
-      <stop offset="1" stop-color="#091224"/>
+      <stop stop-color="#12615a"/>
+      <stop offset="1" stop-color="#04221f"/>
     </linearGradient>
   </defs>
   <rect width="100" height="100" rx="23" fill="url(#background)"/>
