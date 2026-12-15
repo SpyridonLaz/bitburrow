@@ -1,5 +1,6 @@
 {
   "name": "BitBurrow",
+  "color": "#006F61",
   "tagline": "Organize files into virtual collections and verify your backups.",
   "description": "BitBurrow is a local, one-way backup tool for Windows. It scans source folders, copies new and changed files to an external drive or folder under .bitburrow\\Backup, and verifies every copy with SHA-256. Originals are never deleted, and deleted sources and older versions are kept.\n\nFiles are sorted into categories with on-device media classification, and a local SQLite catalog lets you search, browse a timeline, build virtual collections and see storage analytics. Nothing leaves your computer.",
   "features": [
