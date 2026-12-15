@@ -33,7 +33,7 @@ if ($Tests) {
     $assembly = (Get-Content src\AssemblyInfo.cs -Raw) -replace '(Assembly(File)?Version\(")[^"]+', ('${1}' + $numeric) -replace '(AssemblyInformationalVersion\(")[^"]+', ('${1}' + $version)
     Set-Content -LiteralPath target\EngineVersion.cs -Value $assembly -Encoding utf8
     $sources = $sources | Where-Object { (Split-Path -Leaf $_) -ne 'AssemblyInfo.cs' }
-    & "$framework\csc.exe" /nologo /target:exe /main:Engine /platform:x64 /optimize+ /codepage:65001 /out:target\BitBurrow.Engine.exe /r:System.Web.Extensions.dll @references @sources target\EngineVersion.cs desktop\Engine.cs
+    & "$framework\csc.exe" /nologo /target:exe /main:Engine /win32icon:src\bitburrow.ico /platform:x64 /optimize+ /codepage:65001 /out:target\BitBurrow.Engine.exe /r:System.Web.Extensions.dll @references @sources target\EngineVersion.cs desktop\Engine.cs
     if ($LASTEXITCODE) { throw 'Engine build failed.' }
     if ($EngineOnly) { return }
     $rc=Get-ChildItem "$([Environment]::GetFolderPath('ProgramFilesX86'))\Windows Kits\10\bin\*\x64\rc.exe" -ErrorAction SilentlyContinue | Sort-Object FullName | Select-Object -Last 1

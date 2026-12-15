@@ -628,8 +628,12 @@ fn main() -> eframe::Result {
         render::run();
         return Ok(());
     }
+    let icon = image::load_from_memory(include_bytes!("../assets/launcher-icon.png"))
+        .expect("embedded BitBurrow icon")
+        .into_rgba8();
     let opts = eframe::NativeOptions {
         viewport: ViewportBuilder::default()
+            .with_icon(IconData { width: icon.width(), height: icon.height(), rgba: icon.into_raw() })
             .with_inner_size([1210., 830.])
             .with_min_inner_size([940., 680.]),
         ..Default::default()

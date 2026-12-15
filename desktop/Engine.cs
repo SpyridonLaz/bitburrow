@@ -311,7 +311,8 @@ static class Engine {
     // The Rust window owns this pipe. Closing it disposes the watchers and tray icon.
     static void Watch(Request r){
         var watchers=new List<FileSystemWatcher>();
-        using(var icon=new Forms.NotifyIcon{Icon=System.Drawing.SystemIcons.Information,Text="BitBurrow"})
+        using(var appIcon=System.Drawing.Icon.ExtractAssociatedIcon(Forms.Application.ExecutablePath))
+        using(var icon=new Forms.NotifyIcon{Icon=appIcon ?? System.Drawing.SystemIcons.Information,Text="BitBurrow"})
         using(var debounce=new Forms.Timer{Interval=750}){
             int dirty=0;
             FileSystemEventHandler changed=(s,e)=>{
