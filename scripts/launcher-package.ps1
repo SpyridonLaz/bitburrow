@@ -102,26 +102,23 @@ $sumsPath = Join-Path $out 'SHA256SUMS.txt'
 $utf8 = New-Object System.Text.UTF8Encoding($false)
 [IO.File]::WriteAllText($sumsPath, "$hash  $asset`n", $utf8)
 
-# Use the reviewed catalog entry for both local builds and CI.
-$catalog = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '..\launcher-entry.json') | ConvertFrom-Json
-if ($catalog.id -cne $Id -or $catalog.exe -cne $exeRel) { Fail 'Catalog ID or executable does not match the package.' }
-function Get-EntryField([string] $field, [string] $override) {
-    if (![string]::IsNullOrWhiteSpace($override)) { return $override }
-    return $catalog.$field
+# Preserve the app manifest, including optional fields such as features and platforms.
+# The launcher derives identity from the repository, so legacy identity fields may be absent.
+$manifest = Get-Content -Raw -Encoding UTF8 -LiteralPath (Join-Path $PSScriptRoot '..\launcher-entry.json') | ConvertFrom-Json
+$entry = [ordered]@{}
+foreach ($property in $manifest.PSObject.Properties) {
+    $entry[$property.Name] = $property.Value
 }
-$entry = [ordered]@{
-    id        = $Id
-    name      = Get-EntryField name $Name
-    tagline   = Get-EntryField tagline $Tagline
-    description = $catalog.description
-    repo      = Get-EntryField repo $Repo
-    publisher = Get-EntryField publisher $Publisher
-    color     = Get-EntryField color $Color
-    exe       = $exeRel
-    icon      = $catalog.icon
+if (($entry['id'] -and $entry['id'] -cne $Id) -or ($entry['exe'] -and $entry['exe'] -cne $exeRel)) {
+    Fail 'Manifest ID or executable does not match the package.'
 }
-if ($AssetPattern -ne '{id}-{version}-win-x64.zip') { $entry.asset_pattern = $AssetPattern }
-[IO.File]::WriteAllText((Join-Path $out 'launcher-entry.json'), ($entry | ConvertTo-Json) + "`n", $utf8)
+$entry['exe'] = $exeRel
+$overrides = @{ name=$Name; tagline=$Tagline; repo=$Repo; publisher=$Publisher; color=$Color }
+foreach ($key in $overrides.Keys) {
+    if (![string]::IsNullOrWhiteSpace($overrides[$key])) { $entry[$key] = $overrides[$key] }
+}
+if ($AssetPattern -ne '{id}-{version}-win-x64.zip') { $entry['asset_pattern'] = $AssetPattern }
+[IO.File]::WriteAllText((Join-Path $out 'launcher-entry.json'), ($entry | ConvertTo-Json -Depth 20) + "`n", $utf8)
 
 $sizeMb = [math]::Round((Get-Item -LiteralPath $zip).Length / 1MB, 1)
 Write-Host "Package:   $zip ($sizeMb MB, $($names.Count) entries)"
