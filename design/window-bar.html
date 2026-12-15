@@ -1,0 +1,1558 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>BitBurrow: GitForge-style window bar (mock)</title>
+<style>
+/* ============================================================
+   EDIT HERE. Every value of the bar lives in these variables.
+   Layout follows GitForge (agentic-git-manager/src/renderer/styles.css:
+   .appbar, .btn.gh, .statusbar, titlebar.js); colours are BitBurrow's.
+   ============================================================ */
+:root {
+  /* app bar = window title bar (GitForge: --size-appbar 40px, --p1, 1px --ln line) */
+  --bar-h: 40px;
+  --bar-bg: #FFFFFF;           /* panel colour, like GitForge's --p1 */
+  --bar-line: #D5E1E8;         /* LINE */
+  --bar-pad: 8px;
+  --bar-gap: 6px;
+
+  /* logo + name (GitForge: 18px square logo, bold name in the display font) */
+  --logo-size: 18px;
+  --logo-color: #006F61;       /* TEAL */
+  --name-font: "Cascadia Mono", "Cascadia Code", Consolas, monospace;
+  --name-size: 14px;
+  --name-weight: 700;
+  --name-color: #142E40;
+
+  /* nav = ghost buttons (GitForge .btn.gh: 26px high, 12px text, 2px radius) */
+  --nav-h: 26px;
+  --nav-pad: 10px;
+  --nav-size: 12px;
+  --nav-weight: 500;
+  --nav-text: #506A7D;         /* MUTED */
+  --nav-text-active: #142E40;  /* INK */
+  --nav-hover-bg: #E9EFF3;
+  --nav-active-bg: #E1F3F0;    /* teal tint, like GitForge's --sel */
+  --nav-active-border: #7FB8AF;/* teal at ~50%, like .btn.on */
+  --nav-radius: 2px;
+  --icon-stroke: 1.4;
+
+  /* status chip on the right (GitForge .chip) */
+  --chip-h: 18px;
+  --chip-size: 11px;
+  --chip-text: #506A7D;
+  --chip-dot: #07947F;         /* GREEN */
+
+  /* window buttons: Windows draws them in the bar's colours (titleBarOverlay) */
+  --cap-w: 46px;
+  --cap-h: calc(var(--bar-h) - 1px);  /* stops above the bottom line, like GitForge */
+  --cap-glyph: #142E40;
+  --cap-hover-bg: #E9EFF3;
+  --cap-close-hover-bg: #C42B1C;
+  --cap-glyph-size: 10px;
+
+  /* status bar (GitForge: --size-statusbar 24px, 11px muted text) */
+  --sb-h: 24px;
+  --sb-bg: #FFFFFF;
+  --sb-size: 11px;
+  --sb-text: #506A7D;
+
+  /* window edge */
+  --window-border: #B9C9D3;
+  --window-radius: 8px;
+
+  /* app body (today's values from desktop/main.rs and screens.rs) */
+  --bg: #F3F6F8; --surface: #FFFFFF; --line: #D5E1E8; --ink: #142E40; --muted: #506A7D;
+  --teal: #006F61; --green: #07947F; --blue: #4979AD; --red: #972440; --navy: #112B3B; --mint: #75DFC5;
+  --c-images: #24669B; --c-videos: #72469E; --c-docs: #96500F; --c-generic: #506A7D;
+  --row-sel: #DFEFFE; --row-hover: #E4F3F3; --row-folder: #F0F5FA; --table-head: #F6F9FB;
+  --font: "Segoe UI", system-ui, sans-serif;
+}
+
+/* ---------- page around the mock ---------- */
+* { box-sizing: border-box; }
+body { margin: 0; background: #5E6B73; font: 13px/1.35 var(--font); color: #E8EEF1; }
+.controls { display: flex; flex-wrap: wrap; gap: 16px; align-items: center; padding: 12px 20px; background: #26323A; position: sticky; top: 0; z-index: 10; }
+.controls b { font-weight: 600; margin-right: 4px; }
+.seg { display: inline-flex; }
+.seg button { font: inherit; color: #E8EEF1; background: #34424B; border: 1px solid #4C5B64; padding: 4px 10px; margin-left: -1px; cursor: pointer; }
+.seg button[aria-pressed="true"] { background: var(--teal); border-color: var(--teal); }
+.controls p { margin: 0; color: #B7C4CB; flex-basis: 100%; }
+.stage { padding: 28px; display: flex; justify-content: center; }
+
+/* ---------- window ---------- */
+.window { width: 1210px; height: 830px; display: flex; flex-direction: column; background: var(--bg); color: var(--ink); font-family: var(--font); overflow: hidden; position: relative;
+  border: 1px solid var(--window-border); border-radius: var(--window-radius); box-shadow: 0 12px 40px rgba(0,0,0,.35); }
+.window.max { border-radius: 0; border: 0; }
+.window.before { height: 861px; }
+
+/* ===== GitForge-style bar ===== */
+.appbar { height: var(--bar-h); flex: none; display: flex; align-items: center; gap: var(--bar-gap); padding-left: var(--bar-pad);
+  background: var(--bar-bg); border-bottom: 1px solid var(--bar-line); user-select: none; position: relative; }
+.logo { width: var(--logo-size); height: var(--logo-size); flex: none; position: relative; margin: 0 2px; }
+.logo::before { content: ""; position: absolute; inset: 2px; border: 3px solid var(--logo-color); transform: rotate(45deg); border-radius: 1px; }
+.name { font-family: var(--name-font); font-size: var(--name-size); font-weight: var(--name-weight); color: var(--name-color); margin-right: 4px; }
+.sep { width: 1px; height: 20px; background: var(--bar-line); flex: none; margin: 0 4px; }
+.gh { display: inline-flex; align-items: center; gap: 6px; height: var(--nav-h); padding: 0 var(--nav-pad); border: 1px solid transparent; border-radius: var(--nav-radius);
+  background: transparent; font: var(--nav-weight) var(--nav-size) var(--font); color: var(--nav-text); cursor: pointer; white-space: nowrap; }
+.gh:hover { background: var(--nav-hover-bg); color: var(--nav-text-active); }
+.gh.on { background: var(--nav-active-bg); border-color: var(--nav-active-border); color: var(--nav-text-active); }
+.underline .gh.on { background: transparent; border-color: transparent; border-radius: 0; box-shadow: inset 0 -2px 0 var(--teal); }
+.gh svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: var(--icon-stroke); stroke-linecap: square; stroke-linejoin: miter; }
+.spacer { flex: 1; align-self: stretch; position: relative; }
+.chip { display: inline-flex; align-items: center; gap: 6px; height: var(--chip-h); padding: 0 7px; font-size: var(--chip-size); color: var(--chip-text);
+  border: 1px solid var(--line); border-radius: 2px; background: var(--bg); white-space: nowrap; margin-right: 6px; }
+.chip::before { content: ""; width: 6px; height: 6px; border-radius: 50%; background: var(--chip-dot); }
+.caps { display: flex; align-self: flex-start; }
+.cap { width: var(--cap-w); height: var(--cap-h); display: grid; place-items: center; color: var(--cap-glyph); cursor: pointer; }
+.cap:hover { background: var(--cap-hover-bg); }
+.cap.close:hover { background: var(--cap-close-hover-bg); color: #fff; }
+.cap svg { width: var(--cap-glyph-size); height: var(--cap-glyph-size); stroke: currentColor; fill: none; stroke-width: 1; shape-rendering: crispEdges; }
+.cap .restore { display: none; }
+.max .cap .restore { display: block; } .max .cap .maximise { display: none; }
+.spacer::after { content: "drag area: move · double-click: maximise"; position: absolute; inset: 5px 8px; border: 1px dashed transparent; color: transparent;
+  display: grid; place-items: center; font-size: 11px; transition: .15s; }
+.show-drag .spacer::after { border-color: rgba(0,111,97,.5); color: var(--teal); }
+
+.statusbar { height: var(--sb-h); flex: none; display: flex; align-items: center; gap: 14px; padding: 0 10px; background: var(--sb-bg); border-top: 1px solid var(--bar-line);
+  font-size: var(--sb-size); color: var(--sb-text); white-space: nowrap; }
+.statusbar .row { display: inline-flex; align-items: center; gap: 5px; }
+.statusbar svg { width: 12px; height: 12px; stroke: currentColor; fill: none; stroke-width: 1.4; }
+.statusbar .push { flex: 1; }
+.statusbar .ok { color: var(--teal); }
+
+/* ===== today's bars (for comparison) ===== */
+.os-bar, .oldbar, .oldfoot { display: none; }
+.before .appbar, .before .statusbar { display: none; }
+.before .os-bar { display: flex; height: 31px; flex: none; background: #fff; color: #000; align-items: center; font-size: 12px; }
+.os-bar .os-icon { width: 16px; height: 16px; margin: 0 8px 0 10px; background: var(--navy); border-radius: 3px; position: relative; }
+.os-bar .os-icon::after { content: ""; position: absolute; inset: 4px; border: 2px solid var(--mint); transform: rotate(45deg); }
+.os-bar .os-title { flex: 1; }
+.os-bar .os-cap { width: 46px; height: 31px; display: grid; place-items: center; }
+.os-bar svg { width: 10px; height: 10px; stroke: currentColor; fill: none; stroke-width: 1; }
+.before .oldbar { display: flex; height: 56px; flex: none; background: var(--navy); align-items: stretch; }
+.oldbar .brand { display: flex; align-items: center; gap: 12px; padding-left: 22px; width: 186px; }
+.oldbar .ologo { width: 24px; height: 24px; border: 4px solid var(--mint); transform: rotate(45deg) scale(.72); }
+.oldbar .oname { font-size: 22px; font-weight: 700; color: #fff; }
+.oldbar .otab { width: 116px; display: grid; place-items: center; font-size: 15px; color: #BBD4DF; cursor: pointer; }
+.oldbar .otab:hover { background: #1C3D4F; }
+.oldbar .otab.on { color: #fff; background: #1C3D4F; box-shadow: inset 0 -3px 0 var(--mint); }
+.oldbar .ostatus { margin-left: auto; display: flex; align-items: center; gap: 9px; font-size: 13px; color: #CAE1E6; padding-right: 26px; }
+.oldbar .ostatus::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--mint); }
+.before .oldfoot { display: flex; position: absolute; left: 24px; right: 24px; bottom: 6px; justify-content: space-between; font-size: 12px; color: var(--muted); }
+
+/* ---------- shared body pieces ---------- */
+.screen { flex: 1; min-height: 0; position: relative; }
+.page { position: absolute; inset: 0; display: none; }
+.page.on { display: flex; flex-direction: column; }
+h1 { margin: 0; font-size: 28px; font-weight: 700; line-height: 1.2; }
+h2 { margin: 0; font-size: 18px; font-weight: 700; }
+.sub { color: var(--muted); font-size: 14px; margin-top: 2px; }
+.btn { font: 14px var(--font); height: 38px; padding: 0 28px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); cursor: pointer; white-space: nowrap; }
+.btn.primary { background: var(--teal); border-color: var(--teal); color: #fff; }
+.btn.primary:hover { background: #00564C; } .btn:not(.primary):hover { background: #E1F3F0; }
+.panel { background: var(--surface); border: 1px solid var(--line); }
+
+/* ---------- Dashboard (as rendered today) ---------- */
+#p-dash { padding: 30px 28px 0; }
+.head { display: flex; justify-content: space-between; align-items: flex-start; }
+.actions { display: flex; gap: 11px; margin-top: 26px; } .actions .btn { width: 147px; padding: 0; } .actions .btn.primary { width: 174px; }
+.grid { display: grid; grid-template-columns: 591px 545px; gap: 18px; margin-top: 18px; }
+.card { height: 328px; padding: 22px 19px 0; position: relative; }
+.combo { position: absolute; right: 21px; top: 17px; width: 183px; height: 33px; border: 1px solid var(--line); background: #fff; font-size: 14px; padding: 6px 11px; }
+.combo::after { content: ""; position: absolute; right: 13px; top: 13px; border: 6px solid transparent; border-top: 7px solid var(--ink); border-bottom: 0; }
+.donut { position: absolute; left: 49px; top: 72px; width: 196px; height: 196px; border-radius: 50%;
+  background: conic-gradient(var(--green) 0 63.3%, var(--blue) 0); }
+.donut::before { content: ""; position: absolute; inset: 17px; border-radius: 50%; background: #fff; }
+.donut div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.donut b { font-size: 28px; } .donut span { font-size: 11px; color: var(--muted); }
+.legend { position: absolute; left: 318px; top: 118px; display: grid; gap: 14px; }
+.legend i { display: inline-block; width: 10px; height: 10px; margin-right: 9px; }
+.legend b { display: block; font-size: 22px; margin: 0 0 0 19px; }
+.cardfoot { position: absolute; left: 19px; right: 19px; bottom: 0; height: 46px; border-top: 1px solid var(--line); display: flex; justify-content: space-between; align-items: center; font-size: 13px; padding-right: 18px; }
+.cardfoot .pct { color: var(--teal); }
+.storage .row { margin: 16px -10px 0; background: #ECF5F9; border-left: 3px solid var(--blue); padding: 6px 10px 6px 9px; font-size: 13px; display: flex; flex-wrap: wrap; justify-content: space-between; }
+.storage .row .v { color: var(--teal); }
+.storage .row .bar2 { flex-basis: 100%; height: 8px; margin-top: 7px; background: linear-gradient(90deg, var(--green) 0 68%, var(--blue) 0); }
+.storage .leg { position: absolute; left: 21px; bottom: 13px; font-size: 13px; color: var(--muted); display: flex; gap: 40px; }
+.storage .leg i { display: inline-block; width: 10px; height: 10px; margin-right: 8px; }
+.recs { margin-top: 18px; padding: 18px 27px 0 20px; height: 199px; }
+.rec { display: flex; justify-content: space-between; align-items: center; border-top: 1px solid var(--line); height: 68px; margin-top: 14px; }
+.rec + .rec { margin-top: 0; }
+.rec div { border-left: 3px solid var(--teal); padding-left: 13px; }
+.rec.red div { border-left-color: var(--red); }
+.rec b { font-size: 15px; display: block; } .rec span { font-size: 12px; color: var(--muted); }
+.rec .btn { width: 169px; padding: 0; height: 36px; }
+
+/* ---------- Collect files (as rendered today, workspace() in screens.rs) ---------- */
+#p-collect { padding: 21px 20px 12px; }
+.before #p-collect { padding-bottom: 40px; }  /* today the footer text sits under the table */
+.chead { display: flex; align-items: center; height: 37px; flex: none; }
+.chead h1 { font-size: 24px; width: 140px; }
+.chead .combo { position: relative; right: auto; top: auto; height: 37px; padding-top: 8px; }
+.chead .root { margin-left: 15px; color: var(--muted); font-size: 14px; flex: 1; }
+.chead .btn { height: 37px; padding: 0; }
+.stats { margin-top: 14px; height: 86px; flex: none; display: flex; align-items: center; padding: 0 18px; }
+.stats .n { width: 151px; } .stats .n b { display: block; font-size: 21px; line-height: 1.15; } .stats .n span { font-size: 13px; color: var(--muted); }
+.stats .prog { width: 560px; margin-left: -9px; } .stats .prog div { display: flex; justify-content: space-between; font-size: 15px; } .stats .prog small { font-size: 13px; color: var(--muted); }
+.stats .prog .track { height: 7px; background: #E7EEF2; margin-top: 9px; } .stats .prog .track i { display: block; height: 100%; width: 63.3%; background: var(--green); }
+.stats .go { margin-left: auto; display: flex; gap: 11px; } .stats .go .btn { padding: 0; width: 97px; } .stats .go .primary { width: 143px; }
+.views { height: 49px; flex: none; display: flex; align-items: stretch; }
+.vtab { padding: 0; display: grid; place-items: center; font-size: 15px; color: var(--muted); cursor: pointer; position: relative; }
+.vtab:hover { background: #E8F0F4; }
+.vtab.on { color: var(--teal); box-shadow: inset 0 -3px 0 var(--teal); }
+.vtab.ex { color: var(--red); }
+.views .cnt { margin-left: auto; align-self: center; font-size: 14px; color: var(--muted); margin-right: 15px; }
+.views .btn { align-self: center; height: 31px; width: 110px; padding: 0; }
+.filters { height: 51px; flex: none; display: flex; align-items: center; padding: 0 8px; gap: 4px; }
+.filters .f { height: 32px; padding: 0; font-size: 14px; }
+.filters .f.on { background: var(--teal); border-color: var(--teal); color: #fff; }
+.filters .search { margin-left: auto; width: 205px; height: 31px; border: 1px solid var(--line); font: 14px var(--font); color: var(--muted); padding: 5px 10px; margin-right: 3px; }
+.filters .sq { width: 31px; height: 32px; padding: 0; font-size: 15px; }
+.work { flex: 1; min-height: 0; display: flex; }
+.table { width: 813px; flex: none; position: relative; overflow: hidden; }
+.thead { height: 36px; background: var(--table-head); border-bottom: 1px solid var(--line); position: relative; font-size: 13px; color: var(--muted); }
+.thead span, .tr span { position: absolute; top: 50%; transform: translateY(-50%); white-space: nowrap; }
+.tr { height: 39px; border-bottom: 1px solid var(--line); position: relative; font-size: 13px; color: var(--muted); cursor: default; }
+.tr:hover { background: var(--row-hover); }
+.tr.folder { background: var(--row-folder); } .tr.folder:hover { background: var(--row-hover); }
+.tr.sel { background: var(--row-sel); } .tr.sel .nm { color: var(--blue); }
+.tr .nm { font-size: 14px; color: var(--ink); }
+.tr .chev { width: 7px; height: 7px; border: solid var(--muted); border-width: 0 1.6px 1.6px 0; transform: translateY(-75%) rotate(45deg); }
+.tr .fold { width: 21px; height: 16px; background: #F8C04E; border: 1.4px solid #BF7E1C; border-radius: 1px; }
+.tr .fold::before { content: ""; position: absolute; left: -1.4px; top: -5px; width: 9px; height: 4px; background: #F8C04E; border: 1.4px solid #BF7E1C; border-bottom: 0; }
+.tr .doc { width: 12px; height: 16px; border: 1.4px solid var(--c); border-radius: 1px; }
+.tr .st { display: inline-flex; align-items: center; gap: 7px; }
+.tr .st::before { content: ""; width: 12px; height: 12px; border: 1.3px solid currentColor; border-radius: 50%; box-sizing: border-box; }
+.tr .st.v { color: var(--teal); } .tr .st.v::before { background: radial-gradient(circle, transparent 0, transparent 0); }
+.tr .tick { width: 7px; height: 4px; border: solid var(--teal); border-width: 0 0 1.3px 1.3px; transform: translateY(-70%) rotate(-45deg); }
+.tr .badge { width: 93px; height: 22px; display: grid; place-items: center; color: #fff; font-size: 12px; background: var(--c); }
+.tr .cnt.done { color: var(--teal); }
+.grip { width: 12px; flex: none; position: relative; cursor: col-resize; }
+.grip::after { content: ""; position: absolute; left: 5px; top: 50%; width: 2px; height: 32px; margin-top: -16px; background: var(--line); }
+.grip:hover::after { background: var(--teal); }
+.details { flex: 1; position: relative; padding: 0 14px; }
+.details .dh { height: 39px; border-bottom: 1px solid var(--line); margin: 0 -14px; padding: 9px 14px 0; font-size: 16px; font-weight: 600; }
+.details .thumb { margin-top: 14px; height: 158px; background: #E8EFF3; display: grid; place-items: center; }
+.details .big { width: 76px; height: 54px; background: #F8BF4A; border: 2px solid #AF7519; position: relative; }
+.details .big::before { content: ""; position: absolute; left: -2px; top: -10px; width: 34px; height: 8px; background: #CC8920; }
+.details .dn { font-size: 16px; font-weight: 600; margin: 12px 0 6px; }
+.details dl { display: grid; grid-template-columns: 82px 1fr; row-gap: 7px; margin: 0 0 10px; font-size: 13px; }
+.details dt { color: var(--muted); } .details dd { margin: 0; }
+.details .btn { height: 30px; padding: 0 10px; font-size: 13px; }
+
+/* ============================================================
+   Collect files — IMPROVED. Edit these to tune the proposal.
+   5 bands → 3: header (stats folded in) · one toolbar (tabs + filters + search) · table + details
+   ============================================================ */
+:root {
+  --cx-line: #BFCFD9;          /* stronger border: ~1.6:1 instead of 1.33:1 */
+  --cx-ok: #006F61;            /* "Verified", counts, %: dark teal passes 4.5:1 (green #07947F was 3.78:1) */
+  --cx-sel-bg: #E1F3F0;        /* selection in the brand teal instead of sky blue */
+  --cx-sel-bar: #006F61;
+  --cx-row-h: 38px;
+  --cx-pill-h: 26px;
+  --cx-pill-radius: 13px;
+  --cx-pill-on-bg: #E1F3F0;
+  --cx-pill-on-border: #7FB8AF;
+  --cx-badge-tint: 12%;        /* badge background = category colour at this strength */
+  --cx-side-w: 320px;          /* details panel width */
+  --cx-thumb-h: 112px;         /* preview height (was 158) */
+}
+#p-collect2 { padding: 18px 20px 12px; }
+.before #p-collect2 { padding-bottom: 40px; }
+.cx-head { display: flex; align-items: flex-start; gap: 10px; flex: none; }
+.cx-head .t { display: flex; flex-direction: column; gap: 6px; }
+.cx-head .t1 { display: flex; align-items: center; gap: 12px; }
+.cx-head h1 { font-size: 24px; }
+.cx-head .combo { position: relative; right: auto; top: auto; width: 150px; height: 30px; padding: 4px 10px; font-size: 13px; }
+.cx-head .combo::after { top: 11px; }
+.cx-crumb { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted); }
+.cx-crumb svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.3; }
+.cx-prog { display: flex; align-items: center; gap: 10px; font-size: 13px; color: var(--muted); }
+.cx-prog b { color: var(--ink); font-weight: 600; }
+.cx-prog .track { width: 220px; height: 6px; background: #E3EAEE; border-radius: 3px; overflow: hidden; }
+.cx-prog .track i { display: block; height: 100%; width: 63.3%; background: var(--green); }
+.cx-prog .pct { color: var(--cx-ok); font-weight: 600; }
+.cx-head .acts { margin-left: auto; display: flex; align-items: center; gap: 8px; padding-top: 2px; }
+.cx-head .btn { height: 32px; padding: 0 14px; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; border-color: var(--cx-line); }
+.cx-head .btn.primary { border-color: var(--teal); padding: 0 18px; }
+.cx-head .btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.4; }
+.cx-head .vsep { width: 1px; height: 22px; background: var(--cx-line); margin: 0 4px; }
+
+.cx-bar { margin-top: 16px; height: 44px; flex: none; display: flex; align-items: stretch; gap: 0; border-bottom: 1px solid var(--cx-line); }
+.cx-tab { display: flex; align-items: center; gap: 6px; padding: 0 14px; font-size: 14px; color: var(--muted); cursor: pointer; margin-bottom: -1px; }
+.cx-tab:hover { color: var(--ink); background: #E8F0F4; }
+.cx-tab.on { color: var(--teal); font-weight: 600; box-shadow: inset 0 -2px 0 var(--teal); }
+.cx-tab.ex { color: var(--red); }
+.cx-tab .n { font-size: 11px; padding: 1px 6px; border-radius: 8px; background: #E3EAEE; color: var(--muted); font-weight: 600; }
+.cx-tab.ex .n { background: #F4E4E8; color: var(--red); }
+.cx-bar .vsep { width: 1px; height: 22px; background: var(--cx-line); align-self: center; margin: 0 10px 0 6px; }
+.cx-pills { display: flex; align-items: center; gap: 4px; }
+.cx-pill { height: var(--cx-pill-h); padding: 0 11px; border-radius: var(--cx-pill-radius); border: 1px solid transparent; background: transparent;
+  font: 12px var(--font); color: var(--muted); cursor: pointer; }
+.cx-pill:hover { background: #E8F0F4; color: var(--ink); }
+.cx-pill.on { background: var(--cx-pill-on-bg); border-color: var(--cx-pill-on-border); color: var(--teal); font-weight: 600; }
+.cx-tools { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+.cx-search { width: 190px; height: 28px; border: 1px solid var(--cx-line); background: #fff; display: flex; align-items: center; gap: 6px; padding: 0 8px; font-size: 12px; color: var(--muted); margin-right: 4px; }
+.cx-search svg { width: 13px; height: 13px; stroke: currentColor; fill: none; stroke-width: 1.4; }
+.cx-ib { width: 28px; height: 28px; display: grid; place-items: center; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; position: relative; }
+.cx-ib:hover { background: #E8F0F4; color: var(--ink); border-color: var(--cx-line); }
+.cx-ib.on { color: var(--teal); }
+.cx-ib svg { width: 15px; height: 15px; stroke: currentColor; fill: none; stroke-width: 1.4; }
+[data-tip]:hover::after { content: attr(data-tip); position: absolute; top: calc(100% + 6px); right: 0; z-index: 5; white-space: nowrap;
+  background: var(--navy); color: #fff; font-size: 11px; padding: 4px 7px; border-radius: 2px; pointer-events: none; }
+
+.cx-work { flex: 1; min-height: 0; display: flex; margin-top: 12px; }
+.cx-table { flex: 1; min-width: 0; position: relative; overflow: hidden; background: #fff; border: 1px solid var(--cx-line); }
+.cx-table .thead { height: 34px; border-bottom-color: var(--cx-line); font-size: 12px; }
+.cx-table .thead .r { right: 12px; }
+.cx-table .tr { height: var(--cx-row-h); border-bottom-color: #E1E9EE; }
+.cx-table .tr.sel { background: var(--cx-sel-bg); box-shadow: inset 3px 0 0 var(--cx-sel-bar); }
+.cx-table .tr.sel .nm { color: var(--ink); font-weight: 600; }
+.cx-table .tr .st.v, .cx-table .tr .cnt.done { color: var(--cx-ok); }
+.cx-table .tr .tick { border-color: var(--cx-ok); }
+.cx-table .badge2 { height: 20px; padding: 0 8px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 600; border-radius: 2px;
+  color: var(--c); background: color-mix(in srgb, var(--c) var(--cx-badge-tint), white); }
+.cx-table .mini { width: 46px; height: 4px; background: #E3EAEE; border-radius: 2px; overflow: hidden; }
+.cx-table .mini i { display: block; height: 100%; background: var(--green); }
+.cx-split { width: 12px; flex: none; position: relative; cursor: col-resize; }
+.cx-split::before { content: ""; position: absolute; left: 5px; top: 0; bottom: 0; width: 2px; background: transparent; transition: .12s; }
+.cx-split::after { content: ""; position: absolute; left: 4px; top: 50%; width: 4px; height: 20px; margin-top: -10px;
+  background: radial-gradient(circle, #7D93A3 1.2px, transparent 1.6px) 0 0 / 4px 6px; }
+.cx-split:hover::before { background: var(--teal); }
+.cx-side { width: var(--cx-side-w); flex: none; background: #fff; border: 1px solid var(--cx-line); display: flex; flex-direction: column; }
+.cx-side .dh { height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 8px 0 14px; border-bottom: 1px solid var(--cx-line);
+  font-size: 12px; color: var(--muted); text-transform: none; }
+.cx-side .dh b { color: var(--ink); font-size: 13px; font-weight: 600; }
+.cx-side .body { padding: 14px; }
+.cx-side .thumb { height: var(--cx-thumb-h); background: #EDF2F5; display: grid; place-items: center; }
+.cx-side .big { width: 56px; height: 40px; background: #F8BF4A; border: 2px solid #AF7519; position: relative; }
+.cx-side .big::before { content: ""; position: absolute; left: -2px; top: -8px; width: 24px; height: 6px; background: #CC8920; }
+.cx-side .dn { font-size: 15px; font-weight: 600; margin: 12px 0 2px; }
+.cx-side .dp { font-size: 12px; color: var(--muted); margin-bottom: 12px; }
+.cx-side .kv { display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: #E1E9EE; border: 1px solid #E1E9EE; margin-bottom: 12px; }
+.cx-side .kv div { background: #fff; padding: 7px 10px; }
+.cx-side .kv span { display: block; font-size: 11px; color: var(--muted); }
+.cx-side .kv b { font-size: 15px; font-weight: 600; }
+.cx-side .kv .ok b { color: var(--cx-ok); }
+.cx-side .bar { height: 6px; background: #E3EAEE; border-radius: 3px; overflow: hidden; margin: -4px 0 14px; }
+.cx-side .bar i { display: block; height: 100%; width: 63.3%; background: var(--green); }
+.cx-side .btns { display: flex; gap: 8px; }
+.cx-side .btn { height: 30px; padding: 0 12px; font-size: 12px; border-color: var(--cx-line); }
+.cx-side.hidden { display: none; } .cx-split.hidden { display: none; }
+
+/* ============================================================
+   Dashboard — IMPROVED. Shares --cx-line / --cx-ok with Collect.
+   Cards fill the window (no empty band), Storage card gets a by-type
+   breakdown, plain-language donut, icon buttons, quiet "nothing to do" rows.
+   ============================================================ */
+:root {
+  --dx-gap: 12px;
+  --dx-donut: 168px;
+  --dx-ring: 22px;
+  --dx-card-pad: 18px;
+}
+#p-dash2 { padding: 18px 20px 12px; gap: var(--dx-gap); }
+.before #p-dash2 { padding-bottom: 40px; }
+.dx-head { display: flex; align-items: flex-end; flex: none; }
+.dx-head h1 { font-size: 24px; }
+.dx-head .sub { font-size: 13px; }
+.dx-head .acts { margin-left: auto; display: flex; gap: 8px; }
+.dx .btn { height: 34px; padding: 0 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; border-color: var(--cx-line); }
+.dx .btn.primary { border-color: var(--teal); }
+.dx .btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.dx-row { flex: 1; min-height: 0; display: grid; grid-template-columns: 1fr 1fr; gap: var(--dx-gap); }
+.dx-card { background: #fff; border: 1px solid var(--cx-line); padding: var(--dx-card-pad); display: flex; flex-direction: column; min-height: 0; }
+.dx-card .ch { display: flex; align-items: center; justify-content: space-between; margin-bottom: 4px; }
+.dx-card h2 { font-size: 16px; }
+.dx-card .hint { font-size: 12px; color: var(--muted); }
+.dx-card .combo { position: relative; right: auto; top: auto; width: 150px; height: 30px; padding: 4px 10px; font-size: 13px; }
+.dx-card .combo::after { top: 11px; }
+.dx-prog { flex: 1; display: flex; align-items: center; gap: 36px; padding: 0 8px; }
+.dx-donut { width: var(--dx-donut); height: var(--dx-donut); border-radius: 50%; flex: none; position: relative;
+  background: conic-gradient(var(--green) 0 63.3%, var(--blue) 0); }
+.dx-donut::before { content: ""; position: absolute; inset: var(--dx-ring); border-radius: 50%; background: #fff; }
+.dx-donut div { position: absolute; inset: 0; display: grid; place-content: center; text-align: center; }
+.dx-donut b { font-size: 30px; line-height: 1; } .dx-donut span { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.dx-legend { display: grid; gap: 16px; flex: 1; }
+.dx-legend .it { display: grid; grid-template-columns: 12px 1fr auto; column-gap: 10px; align-items: baseline; border-bottom: 1px solid #E1E9EE; padding-bottom: 12px; }
+.dx-legend .it:last-child { border: 0; padding: 0; }
+.dx-legend i { width: 10px; height: 10px; align-self: center; }
+.dx-legend .l { font-size: 13px; color: var(--muted); }
+.dx-legend b { font-size: 22px; } .dx-legend small { grid-column: 2 / 4; font-size: 12px; color: var(--muted); }
+.dx-foot { flex: none; border-top: 1px solid var(--cx-line); padding-top: 12px; display: flex; justify-content: space-between; font-size: 13px; color: var(--muted); }
+.dx-foot .pct { color: var(--cx-ok); font-weight: 600; }
+.dx-bk { margin-top: 12px; padding: 10px 12px; border: 1px solid #E1E9EE; border-left: 3px solid var(--teal); }
+.dx-bk .r1 { display: flex; justify-content: space-between; font-size: 13px; }
+.dx-bk .r1 b { font-weight: 600; } .dx-bk .r1 span { color: var(--muted); } .dx-bk .r1 em { font-style: normal; color: var(--cx-ok); font-weight: 600; }
+.dx-bar { display: flex; height: 8px; margin-top: 8px; border-radius: 4px; overflow: hidden; background: #E3EAEE; }
+.dx-bar i { display: block; height: 100%; }
+.dx-sec { margin-top: 18px; font-size: 12px; font-weight: 600; color: var(--muted); display: flex; justify-content: space-between; }
+.dx-types { margin-top: 10px; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 22px; }
+.dx-types div { display: grid; grid-template-columns: 10px 1fr auto; gap: 9px; align-items: center; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #E1E9EE; }
+.dx-types i { width: 10px; height: 10px; } .dx-types span { color: var(--muted); }
+.dx-card .push { flex: 1; }
+.dx-recs { flex: none; background: #fff; border: 1px solid var(--cx-line); }
+.dx-recs .ch { display: flex; align-items: center; gap: 10px; padding: 12px var(--dx-card-pad); border-bottom: 1px solid var(--cx-line); }
+.dx-recs h2 { font-size: 16px; } .dx-recs .ch span { font-size: 12px; color: var(--muted); }
+.dx-rec { display: flex; align-items: center; gap: 14px; padding: 12px var(--dx-card-pad); }
+.dx-rec + .dx-rec { border-top: 1px solid #E1E9EE; }
+.dx-rec .ic { width: 30px; height: 30px; display: grid; place-items: center; flex: none; background: #E1F3F0; color: var(--teal); }
+.dx-rec .ic svg { width: 16px; height: 16px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.dx-rec b { display: block; font-size: 14px; font-weight: 600; } .dx-rec span { font-size: 12px; color: var(--muted); }
+.dx-rec .btn { margin-left: auto; width: 170px; justify-content: center; }
+.dx-rec.quiet .ic { background: #F1F4F6; color: var(--muted); }
+.dx-rec.quiet b { font-weight: 500; color: var(--muted); }
+.dx-rec.quiet .tag { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--red); background: #F4E4E8; padding: 1px 6px; border-radius: 8px; vertical-align: 1px; }
+.dx-rec.quiet .btn { background: transparent; border-color: transparent; color: var(--teal); }
+.dx-rec.quiet .btn:hover { background: #E1F3F0; }
+
+/* ============================================================
+   New collection — TODAY (approximation of target/builder.png)
+   ============================================================ */
+#p-new { padding: 22px 24px 40px; }
+.after #p-new { padding-bottom: 12px; }
+.ob-head { display: flex; justify-content: space-between; align-items: flex-start; }
+.ob-head h1 { font-size: 26px; } .ob-head .sub { font-size: 14px; }
+.ob-head .btn { width: 100px; height: 36px; padding: 0; }
+.ob-fields { display: grid; grid-template-columns: 433px 1fr; gap: 15px; margin-top: 14px; font-size: 14px; }
+.ob-fields .in { margin-top: 4px; height: 33px; border: 1px solid var(--line); background: #fff; padding: 6px 11px; color: #8A9BA8; }
+.ob-fields .combo { position: relative; right: auto; top: auto; width: auto; margin-top: 4px; }
+.ob-work { flex: 1; min-height: 0; display: grid; grid-template-columns: 433px 1fr; gap: 15px; margin-top: 16px; }
+.ob-work .panel { position: relative; overflow: hidden; }
+.ob-work .ph { height: 48px; border-bottom: 1px solid var(--line); display: flex; align-items: center; padding: 0 12px; font-size: 17px; font-weight: 700; }
+.ob-work .ph .flt { margin-left: auto; width: 210px; height: 32px; border: 1px solid var(--line); font-size: 13px; font-weight: 400; color: #8A9BA8; padding: 6px 11px; }
+.ob-tr { height: 39px; display: flex; align-items: center; gap: 14px; font-size: 14px; }
+.ob-tr i { width: 13px; height: 13px; background: #E4E7EA; flex: none; }
+.ob-tr span { padding: 4px 12px; } .ob-tr.sel span { background: #90CAF9; border: 1px solid #64B5F6; }
+.ob-fr { height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px; font-size: 14px; }
+.ob-fr i { width: 14px; height: 14px; border: 1px solid var(--muted); flex: none; }
+.ob-fr small { display: block; font-size: 11px; color: var(--muted); } .ob-fr em { margin-left: auto; font-style: normal; font-size: 13px; color: var(--muted); margin-right: 30px; }
+.ob-foot { display: flex; align-items: flex-end; margin-top: 18px; }
+.ob-foot b { color: var(--teal); font-size: 16px; } .ob-foot small { display: block; font-size: 12px; color: var(--muted); margin-top: 6px; }
+.ob-foot .btn { height: 36px; padding: 0 24px; } .ob-foot .btn + .btn { margin-left: 15px; }
+
+/* ============================================================
+   New collection — IMPROVED. Same spacing as Collect / Dashboard.
+   Breadcrumb back to Collect · real checkboxes (white, tri-state, teal)
+   · tree with chevrons + folder icons + selected counts · teal selection
+   · files table with select-all, type badges, single-backslash paths
+   · sticky summary bar; Create disabled until a name and ≥1 file.
+   ============================================================ */
+:root {
+  --nb-tree-w: 360px;
+  --nb-row-h: 34px;
+  --nb-cb: 16px;
+  --nb-cb-border: #6F879A;    /* 3.6:1 on white: reads as enabled (today's #E4E7EA fill reads as disabled) */
+}
+#p-new2 { padding: 18px 20px 12px; gap: 12px; }
+.before #p-new2 { padding-bottom: 40px; }
+.nb-crumb { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.nb-crumb a { color: var(--teal); cursor: pointer; } .nb-crumb a:hover { text-decoration: underline; }
+.nb-crumb b { font-weight: 600; color: var(--ink); }
+.nb-head { display: flex; align-items: flex-end; flex: none; }
+.nb-head h1 { font-size: 24px; } .nb-head .sub { font-size: 13px; }
+.nb-head .acts { margin-left: auto; }
+.nb .btn { height: 32px; padding: 0 16px; font-size: 13px; display: inline-flex; align-items: center; gap: 7px; border-color: var(--cx-line); }
+.nb .btn.primary { border-color: var(--teal); }
+.nb .btn:disabled { background: #EEF2F4; border-color: #DCE4E9; color: #8FA1AE; cursor: not-allowed; }
+.nb .btn svg { width: 14px; height: 14px; stroke: currentColor; fill: none; stroke-width: 1.5; }
+.nb-fields { flex: none; display: flex; align-items: flex-end; gap: 12px; }
+.nb-f { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 600; color: var(--muted); }
+.nb-f input { height: 32px; border: 1px solid var(--cx-line); background: #fff; padding: 0 10px; font: 13px var(--font); color: var(--ink); outline: none; }
+.nb-f input:focus { border-color: var(--teal); box-shadow: 0 0 0 2px #CDEBE5; }
+.nb-f input.bad { border-color: var(--red); }
+.nb-f .combo { position: relative; right: auto; top: auto; width: 100%; height: 32px; padding: 5px 10px; font-size: 13px; font-weight: 400; color: var(--ink); border-color: var(--cx-line); }
+.nb-f .combo::after { top: 12px; }
+.nb-note { margin-left: auto; display: flex; align-items: center; gap: 7px; font-size: 12px; color: var(--muted); height: 32px; }
+.nb-note svg { width: 14px; height: 14px; stroke: var(--teal); fill: none; stroke-width: 1.4; }
+.nb-work { flex: 1; min-height: 0; display: flex; gap: 12px; }
+.nb-pane { background: #fff; border: 1px solid var(--cx-line); display: flex; flex-direction: column; min-height: 0; overflow: hidden; }
+.nb-pane.tree { width: var(--nb-tree-w); flex: none; } .nb-pane.files { flex: 1; min-width: 0; }
+.nb-pane .ph { height: 40px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 12px; border-bottom: 1px solid var(--cx-line); font-size: 13px; }
+.nb-pane .ph b { font-weight: 600; } .nb-pane .ph .m { color: var(--muted); font-size: 12px; }
+.nb-pane .ph .cx-search { margin: 0 0 0 auto; width: 200px; }
+.nb-pane .ph .crumb2 { display: flex; align-items: center; gap: 5px; } .nb-pane .ph .crumb2 i { font-style: normal; color: var(--muted); }
+.nb-thead { height: 30px; flex: none; display: grid; grid-template-columns: 28px 1fr 110px 90px; align-items: center; padding: 0 12px; background: var(--table-head);
+  border-bottom: 1px solid var(--cx-line); font-size: 12px; color: var(--muted); }
+.nb-thead span:last-child { text-align: right; }
+.nb-body { flex: 1; overflow: auto; }
+.nb-cb { width: var(--nb-cb); height: var(--nb-cb); border: 1.5px solid var(--nb-cb-border); background: #fff; border-radius: 3px; flex: none; cursor: pointer;
+  position: relative; box-sizing: border-box; }
+.nb-cb:hover { border-color: var(--teal); box-shadow: 0 0 0 3px #E1F3F0; }
+.nb-cb.on { background: var(--teal); border-color: var(--teal); }
+.nb-cb.on::after { content: ""; position: absolute; left: 4px; top: 1px; width: 4px; height: 8px; border: solid #fff; border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.nb-cb.mix { border-color: var(--teal); }
+.nb-cb.mix::after { content: ""; position: absolute; left: 3px; right: 3px; top: 50%; height: 2px; margin-top: -1px; background: var(--teal); }
+.nb-tr { height: var(--nb-row-h); display: flex; align-items: center; gap: 8px; padding-right: 12px; font-size: 13px; cursor: pointer; }
+.nb-tr:hover { background: var(--row-hover); }
+.nb-tr.act { background: var(--cx-sel-bg); box-shadow: inset 3px 0 0 var(--cx-sel-bar); font-weight: 600; }
+.nb-tr .chev { width: 12px; height: 12px; flex: none; display: grid; place-items: center; }
+.nb-tr .chev::before { content: ""; width: 5px; height: 5px; border: solid var(--muted); border-width: 0 1.5px 1.5px 0; transform: translateY(-1px) rotate(45deg); }
+.nb-tr .chev.leaf::before { display: none; }
+.nb-tr .fi { width: 16px; height: 12px; background: #F8C04E; border: 1.2px solid #BF7E1C; border-radius: 1px; flex: none; position: relative; box-sizing: border-box; }
+.nb-tr .fi::before { content: ""; position: absolute; left: -1.2px; top: -4px; width: 7px; height: 3px; background: #F8C04E; border: 1.2px solid #BF7E1C; border-bottom: 0; }
+.nb-tr .ct { margin-left: auto; font-size: 12px; color: var(--muted); font-weight: 400; }
+.nb-tr .ct.some { color: var(--cx-ok); font-weight: 600; }
+.nb-fr { height: var(--nb-row-h); display: grid; grid-template-columns: 28px 1fr 110px 90px; align-items: center; padding: 0 12px; border-bottom: 1px solid #EDF2F5; font-size: 13px; cursor: pointer; }
+.nb-fr:hover { background: var(--row-hover); }
+.nb-fr.on { background: #F2FAF8; }
+.nb-fr .nm { display: flex; align-items: center; gap: 9px; min-width: 0; }
+.nb-fr .nm span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.nb-fr .nm small { color: var(--muted); font-size: 12px; margin-left: 6px; }
+.nb-fr .doc { width: 11px; height: 14px; border: 1.4px solid var(--c); border-radius: 1px; flex: none; box-sizing: border-box; }
+.nb-fr .badge2 { justify-self: start; height: 20px; padding: 0 8px; display: inline-grid; place-items: center; font-size: 12px; font-weight: 600; border-radius: 2px;
+  color: var(--c); background: color-mix(in srgb, var(--c) var(--cx-badge-tint), white); }
+.nb-fr .sz { text-align: right; color: var(--muted); }
+.nb-foot { flex: none; background: #fff; border: 1px solid var(--cx-line); display: flex; align-items: center; gap: 10px; padding: 10px 12px 10px 16px; }
+.nb-foot .sum { font-size: 13px; color: var(--muted); }
+.nb-foot .sum b { font-size: 15px; color: var(--ink); font-weight: 600; } .nb-foot .sum .ok { color: var(--cx-ok); font-weight: 600; }
+.nb-foot .sum small { display: block; font-size: 12px; margin-top: 1px; }
+.nb-foot .why { margin-left: auto; font-size: 12px; color: var(--muted); margin-right: 4px; }
+.nb-foot .btn.ghost { background: transparent; border-color: transparent; color: var(--teal); }
+.nb-foot .btn.ghost:hover:not(:disabled) { background: #E1F3F0; }
+.nb-foot .btn.ghost:disabled { background: transparent; border-color: transparent; }
+.nb-foot .btn.primary { padding: 0 20px; }
+
+/* ============================================================
+   UX FIXES (switch "UX fix" in the control strip, or #ux-<state>).
+   Every element below is hidden unless #win[data-ux] names its state.
+   ============================================================ */
+[class*="uxv-"] { display: none !important; }
+#win[data-ux="sel"] .uxv-sel, #win[data-ux="busy"] .uxv-busy, #win[data-ux="drop"] .uxv-drop, #win[data-ux="remove"] .uxv-remove,
+#win[data-ux="explicit"] .uxv-explicit, #win[data-ux="backup"] .uxv-backup, #win[data-ux="dash"] .uxv-dash, #win[data-ux="discard"] .uxv-discard { display: block !important; }
+#win[data-ux="sel"] .uxv-sel.fx, #win[data-ux="busy"] .uxv-busy.fx, #win[data-ux="drop"] .uxv-drop.fx, #win[data-ux="dash"] .uxv-dash.fx { display: flex !important; }
+#win[data-ux] .ux-scrim[class*="uxv-"] { display: none !important; }
+#win[data-ux="remove"] .ux-scrim.uxv-remove, #win[data-ux="explicit"] .ux-scrim.uxv-explicit, #win[data-ux="backup"] .ux-scrim.uxv-backup, #win[data-ux="discard"] .ux-scrim.uxv-discard { display: grid !important; }
+#win[data-ux="dash"] .uxh-dash { display: none !important; }
+.cx-head { position: relative; } .cx-work { position: relative; } .dx-card { position: relative; } .dx-head .acts { position: relative; }
+kbd { font: 600 10px var(--font); color: var(--muted); border: 1px solid var(--cx-line); border-bottom-width: 2px; border-radius: 3px; padding: 0 4px; background: #fff; margin-left: 8px; }
+/* banners (errors, new files) */
+.ux-ban { flex: none; margin-top: 10px; border: 1px solid; flex-direction: column; font-size: 13px; }
+.ux-ban .r { display: flex; align-items: center; gap: 10px; padding: 7px 8px 7px 12px; }
+.ux-ban .ic { width: 18px; height: 18px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 12px var(--font); }
+.ux-ban b { font-weight: 600; } .ux-ban .m { color: var(--muted); }
+.ux-ban .a { margin-left: auto; display: flex; gap: 2px; align-items: center; }
+.ux-ban .lk { color: var(--teal); font-weight: 600; padding: 3px 8px; cursor: pointer; } .ux-ban .lk:hover { background: rgba(0,111,97,.08); }
+.ux-ban .x { width: 22px; height: 22px; display: grid; place-items: center; color: var(--muted); cursor: pointer; }
+.ux-ban.err { border-color: #E3B8C3; background: #FBF1F4; } .ux-ban.err .ic { background: var(--red); }
+.ux-ban.err .lk { color: var(--red); } .ux-ban.err .lk:hover { background: rgba(151,36,64,.08); }
+.ux-ban.info { border-color: #A9D5CD; background: #EEF8F6; } .ux-ban.info .ic { background: var(--teal); }
+.ux-ban ul { margin: 0; padding: 4px 12px 6px 40px; list-style: none; border-top: 1px solid #EBCFD7; }
+.ux-ban li { display: grid; grid-template-columns: 1fr 280px; padding: 3px 0; font-size: 12px; } .ux-ban li span { color: var(--red); }
+/* running task strip */
+.ux-run { flex: none; margin-top: 10px; background: #fff; border: 1px solid var(--cx-line); border-left: 3px solid var(--teal); align-items: center; gap: 14px; padding: 7px 10px 7px 12px; font-size: 13px; }
+.ux-run .sp { width: 14px; height: 14px; border: 2px solid #CDE3DF; border-top-color: var(--teal); border-radius: 50%; flex: none; box-sizing: border-box; }
+.ux-run .t b { font-weight: 600; } .ux-run .t small { display: block; color: var(--muted); font-size: 12px; }
+.ux-run .tr2 { flex: 1; height: 6px; background: #E3EAEE; max-width: 340px; margin-left: 20px; } .ux-run .tr2 i { display: block; height: 100%; width: 41%; background: var(--teal); }
+.ux-run .pc { font-weight: 600; color: var(--cx-ok); width: 36px; }
+.ux-run .btn { height: 28px !important; padding: 0 12px !important; font-size: 12px !important; margin-left: auto; border-color: var(--cx-line); display: inline-flex; align-items: center; }
+.ux-run .btn + .btn { margin-left: 0; }
+/* busy: header buttons disabled, with a reason */
+#win[data-ux="busy"] #p-collect2 .cx-head .btn { background: #EEF2F4; border-color: #DCE4E9; color: #8FA1AE; cursor: not-allowed; }
+.ux-tip { position: absolute; z-index: 5; background: var(--navy); color: #fff; font-size: 12px; font-weight: 400; padding: 7px 10px; width: 250px; box-shadow: 0 4px 14px rgba(0,0,0,.2); line-height: 1.4; }
+.ux-tip::before { content: ""; position: absolute; top: -5px; right: 40px; width: 10px; height: 10px; background: var(--navy); transform: rotate(45deg); }
+/* selection toolbar */
+.ux-selbar { flex: none; margin-top: 10px; height: 42px; background: var(--navy); color: #fff; align-items: center; gap: 4px; padding: 0 8px 0 14px; font-size: 13px; }
+.ux-selbar .n { font-weight: 600; margin-right: 6px; } .ux-selbar .n small { font-weight: 400; color: #A9BCC8; margin-left: 6px; }
+.ux-selbar .sep2 { width: 1px; height: 20px; background: #34526A; margin: 0 6px; }
+.ux-selbar button { height: 30px; padding: 0 10px; border: 1px solid transparent; background: transparent; color: #E6EEF2; font: 13px var(--font); cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+.ux-selbar button:hover { background: #1F3E52; }
+.ux-selbar button.pri { background: var(--teal); color: #fff; }
+.ux-selbar button.foc { outline: 2px solid var(--mint); outline-offset: 1px; }
+.ux-selbar button.ex { color: #F2B8C6; }
+.ux-selbar .dd::after { content: ""; width: 4px; height: 4px; border: solid currentColor; border-width: 0 1.3px 1.3px 0; transform: translateY(-2px) rotate(45deg); margin-left: 3px; }
+.ux-selbar .h { margin-left: auto; font-size: 11px; color: #A9BCC8; } .ux-selbar .h kbd { background: transparent; color: #DDE7EC; border-color: #4C6A80; margin: 0 3px 0 0; }
+.ux-selbar .cl { color: #A9BCC8; }
+#win[data-ux="sel"] #rows2 .tr.pk, #win[data-ux="explicit"] #rows2 .tr.pk { background: var(--cx-sel-bg); box-shadow: inset 3px 0 0 var(--cx-sel-bar); }
+#win[data-ux="sel"] #rows2 .tr.pk .nm, #win[data-ux="explicit"] #rows2 .tr.pk .nm { color: var(--ink); font-weight: 600; }
+#win[data-ux="sel"] #rows2 .tr.folder.sel, #win[data-ux="explicit"] #rows2 .tr.folder.sel { background: var(--row-folder); box-shadow: none; }
+/* context menu */
+.ux-menu { position: absolute; z-index: 6; width: 250px; background: #fff; border: 1px solid #B9C9D3; box-shadow: 0 8px 24px rgba(17,43,59,.18); padding: 4px 0; font-size: 13px; font-weight: 400; }
+.ux-menu .hd { padding: 5px 12px 6px; font-size: 11px; font-weight: 600; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; }
+.ux-menu .it { height: 28px; display: flex; align-items: center; gap: 8px; padding: 0 12px 0 10px; color: var(--ink); cursor: default; }
+.ux-menu .it:hover, .ux-menu .it.hov { background: var(--cx-sel-bg); }
+.ux-menu .it .ck { width: 14px; flex: none; text-align: center; color: var(--teal); font-weight: 700; }
+.ux-menu .it .k { margin-left: auto; font-size: 11px; color: var(--muted); }
+.ux-menu .it.sub::after { content: ""; margin-left: auto; width: 5px; height: 5px; border: solid var(--muted); border-width: 1.4px 1.4px 0 0; transform: rotate(45deg); }
+.ux-menu .it.red { color: var(--red); }
+.ux-menu .it .part { width: 8px; height: 2px; background: var(--teal); display: inline-block; vertical-align: middle; }
+.ux-menu hr { border: 0; border-top: 1px solid #E1E9EE; margin: 4px 0; }
+.ux-menu .ft { padding: 5px 12px 3px; font-size: 11px; color: var(--muted); }
+/* toast */
+.ux-toast { position: absolute; z-index: 6; left: 50%; bottom: 22px; transform: translateX(-50%); background: var(--navy); color: #fff; font-size: 13px; align-items: center; gap: 14px; padding: 9px 10px 9px 14px; box-shadow: 0 8px 24px rgba(0,0,0,.25); white-space: nowrap; }
+.ux-toast .u { color: var(--mint); font-weight: 600; cursor: pointer; } .ux-toast kbd { background: transparent; color: #DDE7EC; border-color: #4C6A80; margin: 0; }
+.ux-toast .x { color: #A9BCC8; padding: 0 4px; }
+/* drop zone */
+.ux-drop { position: absolute; inset: 0; z-index: 4; background: rgba(238,248,246,.94); border: 2px dashed var(--teal); flex-direction: column; align-items: center; justify-content: center; gap: 8px; text-align: center; color: var(--ink); }
+.ux-drop svg { width: 46px; height: 46px; stroke: var(--teal); fill: none; stroke-width: 1.4; }
+.ux-drop b { font-size: 18px; font-weight: 600; } .ux-drop span { font-size: 13px; color: var(--muted); }
+.ux-drop .no { margin-top: 6px; font-size: 12px; color: var(--ink); background: #fff; border: 1px solid var(--cx-line); padding: 6px 10px; }
+.ux-drop .no::before { content: "!"; display: inline-grid; place-items: center; width: 15px; height: 15px; border-radius: 50%; background: #B26A00; color: #fff; font-weight: 700; font-size: 10px; margin-right: 7px; vertical-align: 1px; }
+.ux-drop .chip2 { margin-top: 10px; font-size: 12px; background: var(--navy); color: #fff; padding: 4px 10px; }
+/* dialogs */
+.ux-scrim { position: absolute; inset: 0; z-index: 8; background: rgba(17,43,59,.38); place-items: center; }
+.ux-dlg { width: 480px; background: #fff; border: 1px solid #B9C9D3; box-shadow: 0 16px 48px rgba(0,0,0,.3); }
+.ux-dlg .dh2 { padding: 16px 20px 6px; font-size: 16px; font-weight: 600; display: flex; align-items: center; gap: 10px; }
+.ux-dlg .dh2 .ic { width: 24px; height: 24px; flex: none; border-radius: 50%; display: grid; place-items: center; color: #fff; font: 700 13px var(--font); }
+.ux-dlg .db { padding: 4px 20px 14px; font-size: 13px; color: var(--ink); line-height: 1.5; }
+.ux-dlg .db p { margin: 0 0 8px; } .ux-dlg .db .m { color: var(--muted); }
+.ux-dlg .db ul { margin: 6px 0 10px; padding: 0; list-style: none; border: 1px solid #E1E9EE; }
+.ux-dlg .db li { display: flex; justify-content: space-between; padding: 5px 10px; font-size: 12px; border-bottom: 1px solid #EDF2F5; } .ux-dlg .db li:last-child { border: 0; }
+.ux-dlg .db li span { color: var(--muted); } .ux-dlg .db li.more { color: var(--teal); font-weight: 600; cursor: pointer; justify-content: flex-start; }
+.ux-dlg .kv2 { display: grid; grid-template-columns: auto 1fr; gap: 3px 16px; font-size: 12px; margin-bottom: 10px; } .ux-dlg .kv2 span { color: var(--muted); } .ux-dlg .kv2 b { font-weight: 600; }
+.ux-dlg .warn { border: 1px solid #E8C98F; background: #FFF7E8; padding: 9px 12px; display: grid; grid-template-columns: 18px 1fr; gap: 4px 10px; font-size: 12px; }
+.ux-dlg .warn .ic { width: 18px; height: 18px; border-radius: 50%; background: #B26A00; color: #fff; font: 700 11px var(--font); display: grid; place-items: center; }
+.ux-dlg .warn b { font-size: 13px; font-weight: 600; } .ux-dlg .warn .lk { grid-column: 2; color: var(--teal); font-weight: 600; cursor: pointer; }
+.ux-dlg .df { display: flex; justify-content: flex-end; gap: 8px; padding: 12px 20px; background: #F6F9FB; border-top: 1px solid #E1E9EE; }
+.ux-dlg .btn { height: 32px; padding: 0 14px; font-size: 13px; display: inline-flex; align-items: center; border-color: var(--cx-line); }
+.ux-dlg .btn.primary { border-color: var(--teal); } .ux-dlg .btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
+.ux-dlg .btn.primary kbd, .ux-dlg .btn.danger kbd { color: #fff; background: transparent; border-color: rgba(255,255,255,.55); }
+.ux-dlg .btn.focus { outline: 2px solid var(--teal); outline-offset: 2px; } .ux-dlg .btn.danger.focus { outline-color: var(--red); }
+/* dashboard: split counts, location menu */
+.ux-split { grid-column: 2 / 4; gap: 6px; margin-top: 6px; flex-wrap: wrap; }
+.ux-split span { font-size: 12px; padding: 2px 8px; background: #EEF3F7; color: var(--ink); } .ux-split span b { font-size: 12px; font-weight: 700; margin-right: 4px; }
+.ux-split span.ex { background: #F6EEF1; color: var(--red); }
+.ux-more { width: 24px; height: 20px; border: 1px solid var(--cx-line); background: #fff; place-items: center; margin-left: 8px; cursor: pointer; color: var(--muted); font-weight: 700; line-height: 1; vertical-align: -4px; }
+#win[data-ux="dash"] .ux-more { display: inline-grid !important; border-color: var(--teal); color: var(--teal); }
+.ux-info { display: inline-grid; place-items: center; width: 14px; height: 14px; border-radius: 50%; border: 1.3px solid var(--muted); color: var(--muted); font: 700 9px var(--font); margin-left: 6px; vertical-align: 1px; cursor: help; box-sizing: border-box; }
+/* new collection: inline name check */
+.nb-f { position: relative; }
+.nb-f .err { position: absolute; right: 10px; bottom: 9px; background: #fff; padding-left: 6px; font-size: 12px; font-weight: 400; color: var(--red); white-space: nowrap; }
+.nb-f .err:empty { display: none; }
+
+/* ============ HELP: "?" in the app bar opens "About BitBurrow" ============ */
+
+/* ============================================================
+   SOURCE CLEANUP (UX fix → Cleanup: …, or #ux-clean-<state>)
+   The button is computed from the file model in the script (whyKeep / gates).
+   ============================================================ */
+#win[data-ux^="clean"] .uxv-clean { display: block !important; }
+#win[data-ux^="clean"] .uxv-clean.fx { display: flex !important; }
+#win[data-ux^="clean"] .uxh-clean { display: none !important; }
+#win[data-ux="clean-confirm"] .ux-scrim.uxv-clean-confirm { display: grid !important; }
+#win[data-ux^="clean"] { --dx-donut: 132px; --dx-ring: 18px; }
+#win[data-ux^="clean"] .dx-legend { gap: 10px; } #win[data-ux^="clean"] .dx-legend .it { padding-bottom: 8px; }
+.dx-rec.cl .ic { background: #F4E4E8; color: var(--red); }
+.dx-rec.cl.ok .ic { background: #E1F3F0; color: var(--teal); }
+.dx-rec.cl .btn.cl-del { color: var(--red); border-color: #D9A9B5; }
+.dx-rec.cl .btn.cl-del:hover { background: #FBF1F3; }
+.dx-recs .btn.primary[disabled] { background: #C9D6DD; border-color: #C9D6DD; color: #fff; cursor: not-allowed; }
+.dx-donut span { max-width: 96px; margin-left: auto; margin-right: auto; }
+.dx-rec.cl .btn[disabled] { color: #8FA1AE; border-color: #DCE4E9; background: #F3F6F8; cursor: not-allowed; }
+.dx-rec.cl .opt { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--muted); background: #EEF3F7; padding: 1px 6px; border-radius: 8px; vertical-align: 1px; }
+.cl-checks { padding: 0 var(--dx-card-pad) 12px 62px; }
+.cl-checks .g { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px 18px; }
+.cl-ck { display: grid; grid-template-columns: 16px 1fr; gap: 0 8px; font-size: 12px; line-height: 1.35; }
+.cl-ck i { width: 16px; height: 16px; border-radius: 50%; display: grid; place-items: center; font: 700 10px var(--font); font-style: normal; color: #fff; background: var(--cx-ok); margin-top: 1px; }
+.cl-ck.no i { background: var(--red); }
+.cl-ck b { font-weight: 600; } .cl-ck span { grid-column: 2; color: var(--muted); }
+.cl-ck.no span { color: var(--red); } .cl-ck .lk { color: var(--teal); font-weight: 600; cursor: pointer; margin-left: 4px; }
+.cl-checks .ft { margin-top: 8px; font-size: 11px; color: var(--muted); }
+.cl-list { margin: 6px 0 0; border: 1px solid #E1E9EE; }
+.cl-list div { display: grid; grid-template-columns: 1fr auto; gap: 12px; padding: 5px 10px; font-size: 12px; border-bottom: 1px solid #EDF2F5; }
+.cl-list div:last-child { border: 0; } .cl-list span { color: var(--muted); } .cl-list em { font-style: normal; color: var(--teal); font-weight: 600; cursor: pointer; }
+.ux-dlg .cl-confirm { display: flex; gap: 9px; align-items: flex-start; margin-top: 10px; font-size: 12px; cursor: pointer; }
+.ux-dlg .cl-confirm input { margin: 2px 0 0; accent-color: var(--red); }
+.ux-dlg .btn.danger[disabled] { background: #E7CDD4; border-color: #E7CDD4; cursor: not-allowed; }
+
+/* ---- help: animated "how it works" ---- */
+.hx { border: 1px solid #E1E9EE; background: #F8FAFB; margin-bottom: 16px; }
+.hx-tabs { display: grid; grid-template-columns: repeat(5, 1fr) 34px; border-bottom: 1px solid #E1E9EE; background: #fff; }
+.hx-tabs button { all: unset; cursor: pointer; padding: 8px 8px 7px; font-size: 12px; color: var(--muted); display: flex; gap: 7px; align-items: center; border-bottom: 2px solid transparent; line-height: 1.15; }
+.hx-tabs button span { width: 18px; height: 18px; flex: none; border-radius: 50%; background: #DCE4E9; color: var(--ink); font-size: 10px; font-weight: 700; display: grid; place-items: center; }
+.hx-tabs button small { display: block; font-size: 10px; color: #7E93A2; }
+.hx-tabs button.done span { background: #B7DCD5; }
+.hx-tabs button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--teal); }
+.hx-tabs button.on span { background: var(--teal); color: #fff; }
+.hx-tabs .pp { justify-content: center; padding: 0; border-left: 1px solid #E1E9EE; font-size: 11px; color: var(--muted); }
+.hx-tabs .pp:hover { color: var(--teal); }
+.hx-stage { position: relative; padding: 8px 12px 6px; }
+.hx-row { position: relative; display: grid; grid-template-columns: 1.25fr 1fr 1fr; column-gap: 18px; height: 25px; align-items: center; }
+.hx-row.hd { height: 22px; font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; color: #7E93A2; }
+.hx-row.hd div { border-bottom: 1px solid #E1E9EE; padding-bottom: 3px; }
+.hx-cell { display: flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; overflow: hidden; transition: opacity .45s, transform .45s, color .3s; transition-delay: calc(var(--i) * 110ms); }
+.hx-cell q { quotes: none; width: 9px; height: 11px; flex: none; background: var(--t); }
+.hx-cell .pth { color: #8FA1AE; margin-right: -6px; }
+.hx-cell .bd { margin-left: auto; font-size: 10px; font-weight: 600; padding: 1px 5px; border-radius: 7px; opacity: 0; transition: opacity .35s; transition-delay: inherit; }
+.hx .c, .hx .b { opacity: 0; transform: translateX(-10px); }
+.hx.st2 .c { opacity: 1; transform: none; }
+.hx.st4 .b { opacity: 1; transform: none; transition-delay: calc(var(--i) * 380ms + 250ms); }
+.hx .c .n2, .hx.st3 .c .n1.alias { display: none; } .hx.st3 .c .n2 { display: inline; }
+.hx .c .tg { background: #E1F3F0; color: var(--teal); }
+.hx.st3 .c .tg { opacity: 1; }
+.hx .b .bd { background: #E1F3F0; color: var(--cx-ok); } .hx.st4 .b .bd { opacity: 1; transition-delay: calc(var(--i) * 380ms + 600ms); }
+.hx.st5 .b .bd { background: var(--cx-ok); color: #fff; transition-delay: calc(var(--i) * 140ms); }
+.hx .b .bd::before { content: "✓ SHA-256"; } .hx.st5 .b .bd::before { content: "✓ checked"; }
+.hx .g { position: absolute; left: 0; top: 7px; width: 9px; height: 11px; background: var(--t); opacity: 0; pointer-events: none; }
+.hx[data-s="4"] .g { animation: hxfly .75s ease-in-out both; animation-delay: calc(var(--i) * 380ms); }
+@keyframes hxfly { 0% { left: 0; opacity: 0; } 15% { opacity: 1; } 85% { opacity: 1; } 100% { left: calc(61% + 9px); opacity: 0; } }
+.hx .scan { position: absolute; left: 12px; width: calc((100% - 60px) * 1.25 / 3.25); top: 30px; height: 2px; background: var(--mint); box-shadow: 0 0 8px var(--mint); opacity: 0; }
+.hx[data-s="2"] .scan { animation: hxscan 1.3s ease-in-out both; }
+@keyframes hxscan { 0% { top: 30px; opacity: 0; } 10% { opacity: 1; } 90% { opacity: 1; } 100% { top: 176px; opacity: 0; } }
+.hx .s.new { opacity: 0; } .hx.st5 .s.new { opacity: 1; transition-delay: 0s; }
+.hx .s.new .bd { background: #FFF1D6; color: #8A5300; opacity: 1; }
+.hx.st5 .s.del .nm, .hx.st5 .s.del .pth { text-decoration: line-through; } .hx.st5 .s.del { opacity: .5; color: var(--muted); transition-delay: calc(var(--i) * 140ms + 1100ms); }
+.hx.st5 .s.del q { background: #B9C9D3; transition: background .3s; transition-delay: inherit; }
+.hx .s.del .bd { background: #F4E4E8; color: var(--red); text-decoration: none; } .hx.st5 .s.del .bd { opacity: 1; transition-delay: calc(var(--i) * 140ms + 1100ms); }
+.hx .s .bd.keep { background: #E1F3F0; color: var(--cx-ok); }
+.hx.st5 .s .bd.same { display: none; } .hx.st3 .s .bd.same { opacity: 1; background: #EEF3F7; color: var(--muted); }
+.hx-cap { display: flex; gap: 12px; align-items: flex-start; padding: 8px 12px 10px; border-top: 1px solid #E1E9EE; background: #fff; font-size: 12px; line-height: 1.5; min-height: 82px; box-sizing: border-box; }
+.hx-cap b { color: var(--ink); } .hx-cap p { margin: 0; color: var(--muted); flex: 1; }
+.hx-cap .sum { flex: none; font-size: 11px; font-weight: 600; color: var(--cx-ok); background: #E1F3F0; padding: 2px 8px; opacity: 0; transition: opacity .4s; }
+.hx.st5 .hx-cap .sum { opacity: 1; transition-delay: 2s; }
+@media (prefers-reduced-motion: reduce) { .hx *, .hx *::before { transition: none !important; animation: none !important; } }
+
+.help-btn { width: 26px; height: 26px; margin: 0 6px 0 8px; border-radius: 50%; border: 1px solid var(--cx-line); background: #fff; color: var(--muted);
+  font: 700 13px var(--font); display: grid; place-items: center; cursor: pointer; flex: none; padding: 0; }
+.help-btn:hover, #win.help-open .help-btn { border-color: var(--teal); color: var(--teal); background: var(--cx-sel-bg); }
+.help-scrim { position: absolute; inset: 0; z-index: 20; background: rgba(17,43,59,.42); display: none; place-items: center; }
+#win.help-open .help-scrim { display: grid; }
+.help-dlg { width: 730px; background: #fff; border: 1px solid #B9C9D3; box-shadow: 0 16px 48px rgba(0,0,0,.3); color: var(--ink); }
+.help-dlg .hh { display: flex; align-items: center; gap: 14px; padding: 20px 22px 14px; border-bottom: 1px solid #E1E9EE; }
+.help-dlg .hh .lg { width: 40px; height: 40px; flex: none; background: var(--navy); display: grid; place-items: center; }
+.help-dlg .hh .lg i { width: 16px; height: 16px; border: 3px solid var(--mint); transform: rotate(45deg); }
+.help-dlg .hh h2 { margin: 0; font-size: 18px; font-weight: 600; } .help-dlg .hh small { display: block; font-size: 12px; color: var(--muted); margin-top: 2px; }
+.help-dlg .hh .x { margin-left: auto; align-self: flex-start; width: 28px; height: 28px; display: grid; place-items: center; color: var(--muted); cursor: pointer; font-size: 15px; }
+.help-dlg .hh .x:hover { background: #EEF3F7; }
+.help-dlg .hb { padding: 16px 22px 6px; font-size: 13px; line-height: 1.55; }
+.help-dlg .lead { font-size: 14px; margin: 0 0 16px; }
+.help-dlg h3 { margin: 0 0 8px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--muted); }
+.help-dlg .steps { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-bottom: 18px; }
+.help-dlg .steps div { border: 1px solid #E1E9EE; background: #F8FAFB; padding: 10px 12px; }
+.help-dlg .steps b { display: flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; margin-bottom: 3px; }
+.help-dlg .steps b span { width: 20px; height: 20px; border-radius: 50%; background: var(--teal); color: #fff; font-size: 11px; display: grid; place-items: center; }
+.help-dlg .steps p { margin: 0; font-size: 12px; color: var(--muted); line-height: 1.45; }
+.help-dlg ul { margin: 0 0 14px; padding: 0; list-style: none; display: grid; grid-template-columns: 1fr 1fr; gap: 8px 18px; }
+.help-dlg li { display: grid; grid-template-columns: 16px 1fr; gap: 8px; font-size: 12px; color: var(--muted); }
+.help-dlg li::before { content: "✓"; color: var(--teal); font-weight: 700; font-size: 13px; }
+.help-dlg li b { display: block; color: var(--ink); font-weight: 600; font-size: 13px; }
+.help-dlg .hf { display: flex; align-items: center; gap: 8px; padding: 12px 22px; background: #F6F9FB; border-top: 1px solid #E1E9EE; font-size: 12px; color: var(--muted); }
+.help-dlg .hf .btn { margin-left: auto; height: 32px; padding: 0 16px; font-size: 13px; display: inline-flex; align-items: center; }
+.help-dlg .hf .btn kbd { color: #fff; background: transparent; border-color: rgba(255,255,255,.55); }
+</style>
+</head>
+<body>
+<div class="controls">
+  <span><b>Bar</b><span class="seg" data-group="mode"><button aria-pressed="false" data-v="before">Today</button><button aria-pressed="true" data-v="after">GitForge style</button></span></span>
+  <span><b>Page</b><span class="seg" data-group="page"><button aria-pressed="true" data-v="dash">Dashboard</button><button aria-pressed="false" data-v="collect">Collect files</button><button aria-pressed="false" data-v="new">New collection</button></span></span>
+  <span><b>Screens</b><span class="seg" data-group="cx"><button aria-pressed="false" data-v="old">Today</button><button aria-pressed="true" data-v="new">Improved</button></span></span>
+  <span><b>Window</b><span class="seg" data-group="win"><button aria-pressed="true" data-v="normal">Normal</button><button aria-pressed="false" data-v="max">Maximised</button></span></span>
+  <span><b>Active page</b><span class="seg" data-group="active"><button aria-pressed="true" data-v="tint">Tinted button</button><button aria-pressed="false" data-v="line">Underline</button></span></span>
+  <span><b>UX fix</b><span class="seg" data-group="ux"><button aria-pressed="true" data-v="off">Off</button><button aria-pressed="false" data-v="sel">Selection</button><button aria-pressed="false" data-v="busy">Busy + errors</button><button aria-pressed="false" data-v="drop">Drop + new files</button><button aria-pressed="false" data-v="remove">Remove source</button><button aria-pressed="false" data-v="explicit">Mark Explicit</button><button aria-pressed="false" data-v="backup">Back up dialog</button><button aria-pressed="false" data-v="dash">Dashboard</button><button aria-pressed="false" data-v="name">Name check</button><button aria-pressed="false" data-v="discard">Discard picks</button></span></span>
+  <span><b>Source cleanup</b><span class="seg" data-group="ux2"><button aria-pressed="false" data-v="clean-block">Blocked</button><button aria-pressed="false" data-v="clean-ready">Ready</button><button aria-pressed="false" data-v="clean-confirm">Confirm</button><button aria-pressed="false" data-v="clean-done">Done</button><button aria-pressed="false" data-v="clean-abort">Stopped</button></span></span>
+  <span><b>Show drag area</b><span class="seg" data-group="drag"><button aria-pressed="false" data-v="on">On</button><button aria-pressed="true" data-v="off">Off</button></span></span>
+  <p>Both nav pages at 1210×830 with GitForge's 40px app bar and 24px status bar, in BitBurrow's light colours. Click the nav buttons in the bar to switch pages. All values are in the <code>:root</code> block at the top of this file. HTML approximation of the egui screens, not pixel-exact.</p>
+</div>
+
+<div class="stage">
+<div class="window after" id="win" data-ux="off">
+  <!-- today -->
+  <div class="os-bar">
+    <span class="os-icon"></span><span class="os-title">BitBurrow</span>
+    <span class="os-cap"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></span>
+    <span class="os-cap"><svg viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg></span>
+    <span class="os-cap"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></span>
+  </div>
+  <div class="oldbar">
+    <div class="brand"><span class="ologo"></span><span class="oname">BitBurrow</span></div>
+    <div class="otab on" data-go="dash">Dashboard</div><div class="otab" data-go="collect">Collect files</div>
+    <div class="ostatus">Local processing</div>
+  </div>
+
+  <!-- GitForge style -->
+  <header class="appbar">
+    <span class="logo"></span><span class="name">BitBurrow</span>
+    <span class="sep"></span>
+    <button class="gh on" data-go="dash"><svg viewBox="0 0 14 14"><rect x="1.5" y="1.5" width="4.5" height="4.5"/><rect x="8" y="1.5" width="4.5" height="4.5"/><rect x="1.5" y="8" width="4.5" height="4.5"/><rect x="8" y="8" width="4.5" height="4.5"/></svg>Dashboard</button>
+    <button class="gh" data-go="collect"><svg viewBox="0 0 14 14"><path d="M1.5 3h4l1.2 1.5h5.8v7.5h-11z"/><path d="M7 6.5v4M5 8.5h4"/></svg>Collect files</button>
+    <span class="spacer" id="drag"></span>
+    <span class="chip">Watching sources</span>
+    <button class="help-btn" id="help-btn" title="What is BitBurrow? (F1)" aria-label="Help">?</button>
+    <span class="caps">
+      <span class="cap" title="Minimise"><svg viewBox="0 0 10 10"><path d="M0 5.5h10"/></svg></span>
+      <span class="cap" title="Maximise"><svg class="maximise" viewBox="0 0 10 10"><rect x=".5" y=".5" width="9" height="9"/></svg><svg class="restore" viewBox="0 0 10 10"><rect x=".5" y="2.5" width="7" height="7"/><path d="M2.5 2.5V.5h7v7h-2"/></svg></span>
+      <span class="cap close" title="Close"><svg viewBox="0 0 10 10"><path d="M0 0l10 10M10 0L0 10"/></svg></span>
+    </span>
+  </header>
+
+  <div class="screen">
+    <!-- ===== Dashboard ===== -->
+    <div class="page on" id="p-dash">
+      <div class="head">
+        <div><h1>Backup dashboard</h1><div class="sub">16.5 GB copied &nbsp;·&nbsp; 1 backup location</div></div>
+        <div class="actions"><button class="btn">+&nbsp;&nbsp;Add backup</button><button class="btn primary" data-go="collect">+&nbsp;&nbsp;Collect files</button></div>
+      </div>
+      <div class="grid">
+        <div class="panel card">
+          <h2>Copy progress</h2>
+          <div class="combo">Backup A</div>
+          <div class="donut"><div><b>60</b><span>Virtually collected</span></div></div>
+          <div class="legend">
+            <div><i style="background:var(--blue)"></i>Not yet copied<b>22</b></div>
+            <div><i style="background:var(--green)"></i>Copied<b>38</b></div>
+          </div>
+          <div class="cardfoot"><span>E:\</span><span class="pct">63.3% copied</span></div>
+        </div>
+        <div class="panel card storage">
+          <h2>Storage by backup</h2>
+          <div class="sub" style="font-size:13px;margin-top:6px">Copied size / total collection size</div>
+          <div class="row"><span>Backup A</span><span class="v">16.5 GB / 24.3 GB</span><span class="bar2"></span></div>
+          <div class="leg"><span><i style="background:var(--green)"></i>Copied</span><span><i style="background:var(--blue)"></i>Not yet copied</span></div>
+        </div>
+      </div>
+      <div class="panel recs">
+        <h2>Recommended actions &nbsp;·&nbsp; Backup A</h2>
+        <div class="rec"><div><b>22 files ready to copy</b><span>Verify copies while keeping all originals in place.</span></div><button class="btn primary">Back up ready files</button></div>
+        <div class="rec red"><div><b>Explicit &nbsp;·&nbsp; 0 pending separately</b><span>Isolated from ordinary folders and collections.</span></div><button class="btn">Open Explicit</button></div>
+      </div>
+    </div>
+
+    <!-- ===== Collect files ===== -->
+    <div class="page" id="p-collect">
+      <div class="chead">
+        <h1>Collect files</h1>
+        <div class="combo">Backup A</div>
+        <span class="root">E:\</span>
+        <button class="btn" style="width:134px">Sources (2)</button>
+        <button class="btn" style="width:137px;margin-left:9px">+&nbsp;&nbsp;Open folder…</button>
+      </div>
+      <div class="panel stats">
+        <div class="n"><b>60</b><span>Virtually collected</span></div>
+        <div class="n"><b>22</b><span>Not yet copied</span></div>
+        <div class="prog"><div><span>38 copied</span><small>63.3%</small></div><div class="track"><i></i></div></div>
+        <div class="go"><button class="btn">Scan only</button><button class="btn primary">Start backup</button></div>
+      </div>
+      <div class="views">
+        <div class="vtab on" style="width:138px">Default folders</div>
+        <div class="vtab" style="width:123px;cursor:pointer" data-go="new" title="Mock: opens New collection">Collections</div>
+        <div class="vtab ex" style="width:142px">Explicit (0)</div>
+        <span class="cnt">60 files</span>
+        <button class="btn">Hide preview</button>
+      </div>
+      <div class="panel filters">
+        <button class="btn f on" style="width:77px">General</button><button class="btn f" style="width:74px">Images</button><button class="btn f" style="width:70px">Videos</button><button class="btn f" style="width:99px">Documents</button><button class="btn f" style="width:85px">Software</button><button class="btn f" style="width:75px">Generic</button><button class="btn f" style="width:75px">Review</button>
+        <span class="search">Search files or folders</span>
+        <button class="btn sq">+</button><button class="btn sq">−</button>
+      </div>
+      <div class="work">
+        <div class="panel table">
+          <div class="thead"><span style="left:11px">Folders and files</span><span style="left:402px">Status</span><span style="left:506px">Types/reasons</span><span style="left:620px">Size</span><span style="left:707px">Tags</span></div>
+          <div id="rows"></div>
+        </div>
+        <div class="grip" title="Drag to resize"></div>
+        <div class="panel details">
+          <div class="dh">Folder details</div>
+          <div class="thumb"><div class="big"></div></div>
+          <div class="dn">E:\</div>
+          <dl><dt>Location</dt><dd>E:\</dd><dt>Files</dt><dd>60</dd><dt>Copied</dt><dd>38</dd><dt>Size</dt><dd>24.3 GB</dd></dl>
+          <button class="btn">Collapse folder</button>
+        </div>
+      </div>
+    </div>
+    <!-- ===== Dashboard: IMPROVED ===== -->
+    <div class="page dx" id="p-dash2">
+      <div class="dx-head">
+        <div><h1>Backup dashboard</h1><div class="sub" data-cl="sub">1 backup location &nbsp;·&nbsp; 16.5 GB of 24.3 GB copied</div></div>
+        <div class="acts">
+          <div class="ux-tip uxv-dash" style="top:44px;right:120px;width:230px">Add a drive or folder that BitBurrow copies files to. Originals are never moved.</div>
+          <button class="btn"><svg viewBox="0 0 14 14"><rect x="1.5" y="3" width="11" height="8"/><path d="M4 7h6M7 4.5v5"/></svg>Add backup</button>
+          <button class="btn primary" data-go="collect"><svg viewBox="0 0 14 14"><path d="M1.5 3h4l1.2 1.5h5.8v7.5h-11z"/><path d="M7 6.5v4M5 8.5h4"/></svg>Collect files</button>
+        </div>
+      </div>
+      <div class="ux-run uxv-dash fx" style="margin-top:0">
+        <span class="sp"></span>
+        <div class="t"><b>Backing up to Backup A</b><small>12 of 19 files · 3.1 of 7.1 GB · about 4 min left</small></div>
+        <span class="tr2"><i></i></span><span class="pc">41%</span>
+        <button class="btn" data-go="collect">View</button><button class="btn">Cancel backup</button>
+      </div>
+      <div class="dx-row">
+        <div class="dx-card">
+          <div class="ch"><h2>Copy progress</h2><div class="combo">Backup A</div></div>
+          <div class="dx-prog">
+            <div class="dx-donut" data-cl="donut"><div><b>60</b><span>files in collection</span></div></div>
+            <div class="dx-legend">
+              <div class="it"><i style="background:var(--green)"></i><span class="l">Copied</span><b data-cl="cn">38</b><small data-cl="cs">16.5 GB · verified on the backup</small></div>
+              <div class="it"><i style="background:var(--blue)"></i><span class="l">Not yet copied</span><b data-cl="nn">22</b><small class="uxh-dash" data-cl="ns">7.8 GB · ready for the next backup</small><span class="ux-split uxv-dash fx"><span><b>19</b>ready</span><span><b>3</b>to review</span></span></div>
+            </div>
+          </div>
+          <div class="dx-foot"><span>Source E:\</span><span class="pct" data-cl="pct">63% copied</span></div>
+        </div>
+        <div class="dx-card">
+          <div class="ch"><h2>Storage by backup</h2><span class="hint">Copied / collection size</span></div>
+          <div class="dx-bk">
+            <div class="r1"><b>Backup A<span class="ux-more uxv-dash">⋯</span></b><span><em data-cl="sg">16.5 GB</em> / 24.3 GB</span></div>
+            <div class="dx-bar" style="background:var(--blue)"><i data-cl="sbar" style="width:68%;background:var(--green)"></i></div>
+          </div>
+          <div class="ux-menu uxv-dash" style="top:110px;left:118px;width:220px">
+            <div class="hd">Backup A · E:\BitBurrow</div>
+            <div class="it hov"><span class="ck"></span>Rename…</div>
+            <div class="it"><span class="ck"></span>Change folder…</div>
+            <div class="it"><span class="ck"></span>Show in Explorer</div>
+            <hr><div class="it red"><span class="ck"></span>Remove location…</div>
+            <div class="ft">Removing never deletes copied files</div>
+          </div>
+          <div class="dx-sec"><span>Collection by type</span><span>24.3 GB</span></div>
+          <div class="dx-bar" style="height:10px;margin-top:8px">
+            <i style="width:40%;background:var(--c-videos)"></i><i style="width:26%;background:var(--c-generic)"></i><i style="width:21%;background:var(--c-docs)"></i><i style="width:13%;background:var(--c-images)"></i>
+          </div>
+          <div class="dx-types">
+            <div><i style="background:var(--c-videos)"></i>Videos<span>9.8 GB</span></div>
+            <div><i style="background:var(--c-generic)"></i>Generic<span>6.4 GB</span></div>
+            <div><i style="background:var(--c-docs)"></i>Documents<span>5.1 GB</span></div>
+            <div><i style="background:var(--c-images)"></i>Images<span>3.0 GB</span></div>
+          </div>
+          <div class="push"></div>
+          <div class="dx-foot"><span><span style="color:var(--green)">■</span> Copied &nbsp;&nbsp; <span style="color:var(--blue)">■</span> Not yet copied</span><span data-cl="kf">Originals stay in place</span></div>
+        </div>
+      </div>
+      <div class="dx-recs">
+        <div class="ch"><h2>Recommended actions</h2><span>Backup A</span></div>
+        <div class="dx-rec">
+          <span class="ic"><svg viewBox="0 0 16 16"><path d="M8 2v8M4.5 6.5L8 10l3.5-3.5M2.5 13.5h11"/></svg></span>
+          <div class="uxh-dash" data-cl="r1"><b>22 files ready to copy</b><span>7.8 GB · copies are verified, originals stay in place</span></div>
+          <div class="uxv-dash"><b>19 files ready to copy<span class="ux-info" title="Ready = collected, not copied yet and not waiting for review. Explicit files are counted on their own.">i</span></b><span>7.1 GB · 3 files wait for review first</span></div>
+          <button class="btn primary" data-cl="r1b">Back up ready files</button>
+        </div>
+        <div class="dx-rec cl uxv-clean fx" id="cl-row">
+          <span class="ic"><svg viewBox="0 0 16 16"><path d="M2.5 4.5h11M6 4.5V3h4v1.5M4 4.5l.7 9h6.6l.7-9M6.6 7v4.5M9.4 7v4.5"/></svg></span>
+          <div id="cl-txt"></div>
+          <button class="btn cl-del" id="cl-btn">Delete source files…</button>
+        </div>
+        <div class="cl-checks uxv-clean" id="cl-checks"></div>
+        <div class="dx-rec quiet uxh-clean">
+          <span class="ic"><svg viewBox="0 0 16 16"><path d="M3.5 8.5l3 3 6-7"/></svg></span>
+          <div><b>Explicit: nothing pending <span class="tag">kept separate</span></b><span>Explicit items are isolated from ordinary folders and collections</span></div>
+          <button class="btn">Open Explicit</button>
+        </div>
+      </div>
+      <div class="ux-scrim uxv-clean-confirm">
+        <div class="ux-dlg" style="width:540px">
+          <div class="dh2"><span class="ic" style="background:var(--red)">!</span><span id="cc-title">Delete 60 originals from E:\?</span></div>
+          <div class="db">
+            <div class="kv2"><span>From</span><b>E:\Downloads, E:\Photos, E:\Projects, E:\Work</b>
+              <span>Files</span><b id="cc-files">60 originals · 24.3 GB</b>
+              <span>Copies</span><b>stay on Backup A · E:\BitBurrow\Backup A</b>
+              <span>Never deleted</span><b>the folders themselves, ignored files, files held for review and anything new since the scan</b></div>
+            <p>First BitBurrow reads every original and every copy again. If any copy is missing or damaged, or any original has changed, <b>it stops and deletes nothing</b>. Each file is then checked once more right before it's deleted; a file that fails is kept.</p>
+            <div class="warn"><span class="ic">!</span><b>Backup A is on the same drive as the originals (E:)</b>
+              <span style="grid-column:2">After cleanup it holds your only copy. If E: fails, these files are gone.</span>
+              <span class="lk">Add a second backup first…</span></div>
+            <label class="cl-confirm"><input type="checkbox" id="cc-ok"><span>I understand that the originals are deleted permanently. They don't go to the Recycle Bin.</span></label>
+          </div>
+          <div class="df"><button class="btn danger" id="cc-del" disabled>Delete 60 originals</button><button class="btn primary focus" id="cc-keep">Keep originals<kbd>Esc</kbd></button></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ===== Collect files: IMPROVED ===== -->
+    <div class="page" id="p-collect2">
+      <div class="cx-head">
+        <div class="t">
+          <div class="t1">
+            <h1>Collect files</h1>
+            <div class="combo">Backup A</div>
+            <span class="cx-crumb"><svg viewBox="0 0 14 14"><path d="M1.5 3h4l1.2 1.5h5.8v7.5h-11z"/></svg>E:\</span>
+          </div>
+          <div class="cx-prog"><span><b>38</b> of <b>60</b> files copied · <b>22</b> to copy</span><span class="track"><i></i></span><span class="pct">63%</span></div>
+        </div>
+        <div class="acts">
+          <button class="btn"><svg viewBox="0 0 14 14"><path d="M2 3.5h10M2 7h10M2 10.5h6"/></svg>Sources (2)</button>
+          <button class="btn"><svg viewBox="0 0 14 14"><path d="M1.5 3h4l1.2 1.5h5.8v7.5h-11z"/><path d="M7 6.5v4M5 8.5h4"/></svg>Open folder…</button>
+          <span class="vsep"></span>
+          <button class="btn">Scan only</button>
+          <button class="btn primary">Start backup</button>
+        </div>
+        <div class="ux-tip uxv-busy" style="top:44px;right:118px">Disabled while Backup A is being copied. Wait for it to finish, or cancel it below.</div>
+      </div>
+      <div class="ux-run uxv-busy fx">
+        <span class="sp"></span>
+        <div class="t"><b>Backing up to Backup A</b><small>12 of 22 files · copying Trip_37.mp4 · about 4 min left</small></div>
+        <span class="tr2"><i></i></span><span class="pc">41%</span>
+        <button class="btn">Cancel backup</button>
+      </div>
+      <div class="ux-ban err uxv-busy fx">
+        <div class="r"><span class="ic">!</span><div><b>3 files couldn't be read in the last scan</b> <span class="m">· 14:02 · the rest of E:\ was scanned</span></div>
+          <div class="a"><span class="lk">Hide list</span><span class="lk">Retry</span><span class="x">✕</span></div></div>
+        <ul>
+          <li>E:\Downloads\archive_40.zip<span>In use by another program</span></li>
+          <li>E:\Photos\2024\IMG_0031.jpg<span>Access denied</span></li>
+          <li>E:\Work\Reports\…\Notes_52.docx<span>Path is longer than Windows allows</span></li>
+        </ul>
+      </div>
+      <div class="ux-ban info uxv-drop fx">
+        <div class="r"><span class="ic">+</span><div><b>5 new files in E:\Downloads</b> <span class="m">· found by the watcher just now · nothing was moved</span></div>
+          <div class="a"><span class="lk">Review now</span><span class="lk" style="color:var(--muted);font-weight:400">Later</span></div></div>
+      </div>
+      <div class="ux-selbar uxv-sel fx">
+        <span class="n">3 files selected<small>1.2 GB</small></span>
+        <button class="pri foc">Back up</button><button>Copy to…</button>
+        <span class="sep2"></span>
+        <button class="dd">Tag</button><button class="dd">Add to collection</button><button>Export name…</button>
+        <span class="sep2"></span>
+        <button class="ex">Mark as Explicit…</button>
+        <span class="h"><kbd>Ctrl</kbd>click to add · <kbd>Shift</kbd>click for a range</span>
+        <button class="cl">✕ Clear</button>
+      </div>
+      <div class="cx-bar">
+        <div class="cx-tab on">Default folders</div>
+        <div class="cx-tab" style="cursor:pointer" data-go="new" title="Mock: opens New collection">Collections</div>
+        <div class="cx-tab ex">Explicit <span class="n">0</span></div>
+        <span class="vsep"></span>
+        <div class="cx-pills">
+          <button class="cx-pill on">General</button><button class="cx-pill">Images</button><button class="cx-pill">Videos</button><button class="cx-pill">Documents</button><button class="cx-pill">Software</button><button class="cx-pill">Generic</button><button class="cx-pill">Review</button>
+        </div>
+        <div class="cx-tools">
+          <span class="cx-search"><svg viewBox="0 0 14 14"><circle cx="6" cy="6" r="4"/><path d="M9 9l3.5 3.5"/></svg>Search files or folders</span>
+          <button class="cx-ib" data-tip="Expand all folders"><svg viewBox="0 0 16 16"><path d="M4 6l4 4 4-4"/><path d="M4 2.5h8M4 13.5h8"/></svg></button>
+          <button class="cx-ib" data-tip="Collapse all folders"><svg viewBox="0 0 16 16"><path d="M4 10l4-4 4 4"/><path d="M4 2.5h8M4 13.5h8"/></svg></button>
+          <button class="cx-ib on" id="cx-prev" data-tip="Hide details panel"><svg viewBox="0 0 16 16"><rect x="1.5" y="2.5" width="13" height="11"/><path d="M10 2.5v11"/></svg></button>
+        </div>
+      </div>
+      <div class="cx-work">
+        <div class="cx-table">
+          <div class="thead"><span style="left:11px">Name</span><span id="cx-h-st">Status</span><span id="cx-h-ty">Type</span><span id="cx-h-sz">Size</span><span class="r">60 files</span></div>
+          <div id="rows2"></div>
+        </div>
+        <div class="ux-menu uxv-sel" style="top:150px;left:240px">
+          <div class="hd">3 files selected</div>
+          <div class="it"><span class="ck"></span>Back up 3 files</div>
+          <div class="it"><span class="ck"></span>Copy 3 files to…</div>
+          <hr>
+          <div class="it sub hov"><span class="ck"></span>Tag</div>
+          <div class="it sub"><span class="ck"></span>Add to collection</div>
+          <div class="it sub"><span class="ck"></span>File type</div>
+          <div class="it sub"><span class="ck"></span>Flag for review</div>
+          <hr>
+          <div class="it"><span class="ck"></span>Export name…<span class="k">F2</span></div>
+          <div class="it red"><span class="ck"></span>Mark as Explicit…</div>
+        </div>
+        <div class="ux-menu uxv-sel" style="top:220px;left:489px;width:220px">
+          <div class="it"><span class="ck">✓</span>Travel<span class="k">all 3</span></div>
+          <div class="it hov"><span class="ck"><span class="part"></span></span>Family<span class="k">1 of 3</span></div>
+          <div class="it"><span class="ck"></span>Work</div>
+          <div class="it"><span class="ck"></span>Receipts</div>
+          <hr><div class="it"><span class="ck">+</span>New tag…</div>
+          <div class="ft">Your own tags · click a ticked one to remove it</div>
+        </div>
+        <div class="ux-drop uxv-drop fx">
+          <svg viewBox="0 0 48 48"><path d="M4 12h14l4 5h22v25H4z"/><path d="M24 22v13M18 29l6 6 6-6"/></svg>
+          <b>Drop folders to add them as sources</b>
+          <span>BitBurrow watches them for new files. Originals stay where they are.</span>
+          <div class="no">Single files can't be added on their own. Drop the folder that holds them.</div>
+          <div class="chip2">Dragging 2 folders: Camera, Scans</div>
+        </div>
+        <div class="cx-split" title="Drag to resize"></div>
+        <div class="cx-side">
+          <div class="dh"><b>Folder details</b><button class="cx-ib" data-tip="Close panel" style="width:24px;height:24px"><svg viewBox="0 0 16 16"><path d="M4 4l8 8M12 4l-8 8"/></svg></button></div>
+          <div class="body">
+            <div class="thumb"><div class="big"></div></div>
+            <div class="dn">E:\</div>
+            <div class="dp">Source root · 2 folders</div>
+            <div class="kv">
+              <div><span>Files</span><b>60</b></div>
+              <div class="ok"><span>Copied</span><b>38</b></div>
+              <div><span>To copy</span><b>22</b></div>
+              <div><span>Size</span><b>24.3 GB</b></div>
+            </div>
+            <div class="bar"><i></i></div>
+            <div class="btns"><button class="btn">Collapse folder</button><button class="btn">Show in Explorer</button></div>
+          </div>
+        </div>
+      </div>
+      <div class="ux-toast uxv-sel fx"><span>Tagged 3 files <b>Travel</b></span><span class="u">Undo</span><kbd>Ctrl+Z</kbd><span class="x">✕</span></div>
+      <div class="ux-scrim uxv-remove">
+        <div class="ux-dlg">
+          <div class="dh2"><span class="ic" style="background:var(--red)">!</span>Remove source E:\Photos?</div>
+          <div class="db">
+            <p>14 files from this folder leave the catalog and its collections. BitBurrow stops watching the folder.</p>
+            <p class="m">Nothing is deleted: the files on E:\ and the 9 copies already on Backup A stay where they are. You can add the folder again later.</p>
+          </div>
+          <div class="df"><button class="btn danger">Remove source</button><button class="btn focus" data-ux-close>Cancel<kbd>Esc</kbd></button></div>
+        </div>
+      </div>
+      <div class="ux-scrim uxv-explicit">
+        <div class="ux-dlg">
+          <div class="dh2"><span class="ic" style="background:var(--red)">!</span>Mark 3 files as Explicit?</div>
+          <div class="db">
+            <p>They move to the Explicit tab and leave every collection. They're only copied to Backup A's separate Explicit folder, never next to ordinary files.</p>
+            <ul><li>Trip_09.mp4<span>Downloads · 425.2 MB</span></li><li>archive_22.zip<span>Downloads · 665.9 MB</span></li><li>IMG_0025.jpg<span>Downloads · 101.7 MB</span></li></ul>
+            <p class="m">You picked Flag for review › Possible explicit. You can undo this from the Explicit tab.</p>
+          </div>
+          <div class="df"><button class="btn danger">Mark as Explicit</button><button class="btn focus" data-ux-close>Cancel<kbd>Esc</kbd></button></div>
+        </div>
+      </div>
+      <div class="ux-scrim uxv-backup">
+        <div class="ux-dlg" style="width:520px">
+          <div class="dh2">Back up 22 files to Backup A</div>
+          <div class="db">
+            <div class="kv2"><span>Size</span><b>7.8 GB</b><span>Destination</span><b>E:\BitBurrow\Backup A · 41 GB free</b><span>Originals</span><b>stay in place; every copy is verified</b></div>
+            <ul>
+              <li>archive_22.zip<span>Downloads · 665.9 MB</span></li>
+              <li>Trip_09.mp4<span>Downloads · 425.2 MB</span></li>
+              <li>Invoice_013.pdf<span>Downloads · 223.3 MB</span></li>
+              <li>IMG_0025.jpg<span>Downloads · 101.7 MB</span></li>
+              <li>archive_40.zip<span>Downloads · 88.0 MB</span></li>
+              <li class="more">and 17 more files · Show all</li>
+            </ul>
+            <div class="warn"><span class="ic">!</span><b>Backup A is on the same drive as the originals (E:)</b>
+              <span style="grid-column:2">If that drive fails, you lose the originals and the copies together.</span>
+              <span class="lk">Choose another location…</span></div>
+          </div>
+          <div class="df"><button class="btn primary focus">Back up 22 files<kbd>Enter</kbd></button><button class="btn" data-ux-close>Cancel<kbd>Esc</kbd></button></div>
+        </div>
+      </div>
+    </div>
+    <!-- ===== New collection: TODAY ===== -->
+    <div class="page" id="p-new">
+      <div class="ob-head">
+        <div><h1>New collection</h1><div class="sub">Choose whole folders or individual files. Selections stay checked when you switch sources.</div></div>
+        <button class="btn" data-go="collect">Cancel</button>
+      </div>
+      <div class="ob-fields">
+        <div>Collection name<div class="in">Personal / Road trips</div></div>
+        <div>Choose from<div class="combo">Default</div></div>
+      </div>
+      <div class="ob-work">
+        <div class="panel"><div class="ph">Folders</div>
+          <div style="padding:4px 12px">
+            <div class="ob-tr sel"><i></i><span>Default &nbsp;(60)</span></div>
+            <div class="ob-tr" style="padding-left:10px"><i></i><span>E:\ &nbsp;(60)</span></div>
+            <div class="ob-tr" style="padding-left:20px"><i></i><span>Downloads &nbsp;(15)</span></div>
+            <div class="ob-tr" style="padding-left:20px"><i></i><span>Photos &nbsp;(20)</span></div>
+            <div class="ob-tr" style="padding-left:30px"><i></i><span>2024 &nbsp;(14)</span></div>
+            <div class="ob-tr" style="padding-left:30px"><i></i><span>2025 &nbsp;(6)</span></div>
+            <div class="ob-tr" style="padding-left:20px"><i></i><span>Projects &nbsp;(12)</span></div>
+            <div class="ob-tr" style="padding-left:30px"><i></i><span>Site &nbsp;(12)</span></div>
+            <div class="ob-tr" style="padding-left:20px"><i></i><span>Work &nbsp;(13)</span></div>
+          </div>
+        </div>
+        <div class="panel"><div class="ph">Files<span class="flt">Filter files</span></div>
+          <div id="ob-files" style="padding-top:4px"></div>
+        </div>
+      </div>
+      <div class="ob-foot">
+        <div><b>0 files selected &nbsp;·&nbsp; 0 B</b><small>Originals stay in place. Explicit and held items are excluded.</small></div>
+        <span style="margin-left:auto"></span><button class="btn">Clear</button><button class="btn primary">Create collection</button>
+      </div>
+    </div>
+
+    <!-- ===== New collection: IMPROVED ===== -->
+    <div class="page nb" id="p-new2">
+      <div class="nb-head">
+        <div>
+          <nav class="nb-crumb"><a data-go="collect">Collect files</a><span>›</span><a data-go="collect">Collections</a><span>›</span><b>New collection</b></nav>
+          <h1>New collection</h1>
+        </div>
+        <div class="acts"><button class="btn" id="nb-cancel">Cancel</button></div>
+      </div>
+      <div class="nb-fields">
+        <label class="nb-f" style="width:360px">Collection name<input id="nb-name" value="Road trips 2024" placeholder="e.g. Personal / Road trips"><span class="err" id="nb-err"></span></label>
+        <label class="nb-f" style="width:240px">Source<div class="combo">Default folders</div></label>
+        <div class="nb-note"><svg viewBox="0 0 14 14"><circle cx="7" cy="7" r="5.5"/><path d="M7 6.2v3.6M7 4.2v.1"/></svg>Ticks are kept when you switch source · originals stay in place</div>
+      </div>
+      <div class="nb-work">
+        <div class="nb-pane tree">
+          <div class="ph"><b>Folders</b><span class="m">E:\ · 60 files</span></div>
+          <div class="nb-body" id="nb-tree" style="padding:4px 0"></div>
+        </div>
+        <div class="nb-pane files">
+          <div class="ph"><span class="nb-cb" id="nb-all" title="Select all in this folder"></span><span class="crumb2" id="nb-ftitle"></span><span class="m" id="nb-fcount"></span>
+            <span class="cx-search"><svg viewBox="0 0 14 14"><circle cx="6" cy="6" r="4"/><path d="M9 9l3.5 3.5"/></svg>Filter files</span></div>
+          <div class="nb-thead"><span></span><span>Name</span><span>Type</span><span>Size</span></div>
+          <div class="nb-body" id="nb-list"></div>
+        </div>
+      </div>
+      <div class="nb-foot">
+        <div class="sum"><b id="nb-n"></b> <span id="nb-sz"></span><small id="nb-from"></small></div>
+        <span class="why" id="nb-why"></span>
+        <button class="btn ghost" id="nb-clear">Clear selection</button>
+        <button class="btn primary" id="nb-create"><svg viewBox="0 0 14 14"><path d="M2.5 7.5l3 3 6-7"/></svg>Create collection</button>
+      </div>
+      <div class="ux-scrim uxv-discard">
+        <div class="ux-dlg" style="width:440px">
+          <div class="dh2">Discard this collection?</div>
+          <div class="db"><p>You've ticked <b id="nb-dn">23 files</b> for “<span id="nb-dname">Road trips 2024</span>”. Leaving now throws that selection away.</p></div>
+          <div class="df"><button class="btn danger" data-go="collect" data-ux-close>Discard</button><button class="btn primary focus" data-ux-close>Keep editing<kbd>Esc</kbd></button></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="oldfoot"><span>Local catalog &nbsp;&nbsp;/&nbsp;&nbsp; Originals remain in place</span><span>BitBurrow 0.4.0 · x64</span></div>
+  </div>
+
+  <div class="help-scrim" id="help">
+    <div class="help-dlg" role="dialog" aria-labelledby="help-t">
+      <div class="hh"><span class="lg"><i></i></span>
+        <div><h2 id="help-t">What is BitBurrow?</h2><small>Version 0.4.0 · runs entirely on this computer</small></div>
+        <span class="x" data-help-close title="Close (Esc)">✕</span></div>
+      <div class="hb">
+        <p class="lead">BitBurrow keeps safe copies of the files you care about. It finds them in the folders you choose, helps you sort them, and copies them to a backup drive or folder, checking every copy. <b>Your originals are never moved or renamed, and are only deleted if you ask, once their copies are verified.</b></p>
+        <h3>How it works</h3>
+        <div class="hx" id="hx" data-s="1">
+          <div class="hx-tabs" id="hx-tabs">
+            <button data-s="1"><span>1</span>Your folders</button>
+            <button data-s="2"><span>2</span>Collect</button>
+            <button data-s="3"><span>3</span><div>Organize<small>optional</small></div></button>
+            <button data-s="4"><span>4</span>Back up</button>
+            <button data-s="5"><span>5</span><div>Clean up<small>optional</small></div></button>
+            <button class="pp" id="hx-pp" title="Pause">❚❚</button>
+          </div>
+          <div class="hx-stage">
+            <div class="hx-row hd"><div>E:\ · your folders</div><div>BitBurrow catalog</div><div>Backup A</div></div>
+            <div class="hx-row" style="--i:0;--t:var(--c-videos)"><div class="hx-cell s del"><q></q><span class="pth">Downloads\</span><span class="nm">Trip_09.mp4</span><span class="bd">deleted</span></div><div class="hx-cell c"><q></q><span class="n1">Trip_09.mp4</span><span class="bd tg">Road trips</span></div><div class="hx-cell b"><q></q>Trip_09.mp4<span class="bd"></span></div><i class="g"></i></div>
+            <div class="hx-row" style="--i:1;--t:var(--c-images)"><div class="hx-cell s del"><q></q><span class="pth">Photos\</span><span class="nm">IMG_0025.jpg</span><span class="bd same">unchanged</span><span class="bd">deleted</span></div><div class="hx-cell c"><q></q><span class="n1 alias">IMG_0025.jpg</span><span class="n2">Beach day.jpg</span><span class="bd tg">Road trips</span></div><div class="hx-cell b"><q></q>Beach day.jpg<span class="bd"></span></div><i class="g"></i></div>
+            <div class="hx-row" style="--i:2;--t:var(--c-images)"><div class="hx-cell s del"><q></q><span class="pth">Photos\</span><span class="nm">IMG_0031.jpg</span><span class="bd">deleted</span></div><div class="hx-cell c"><q></q><span class="n1">IMG_0031.jpg</span><span class="bd tg">Road trips</span></div><div class="hx-cell b"><q></q>IMG_0031.jpg<span class="bd"></span></div><i class="g"></i></div>
+            <div class="hx-row" style="--i:3;--t:var(--c-docs)"><div class="hx-cell s del"><q></q><span class="pth">Work\</span><span class="nm">Invoice_013.pdf</span><span class="bd">deleted</span></div><div class="hx-cell c"><q></q><span class="n1">Invoice_013.pdf</span><span class="bd tg">Tax 2024</span></div><div class="hx-cell b"><q></q>Invoice_013.pdf<span class="bd"></span></div><i class="g"></i></div>
+            <div class="hx-row" style="--i:4;--t:var(--c-docs)"><div class="hx-cell s del"><q></q><span class="pth">Work\</span><span class="nm">Budget_2024.xlsx</span><span class="bd">deleted</span></div><div class="hx-cell c"><q></q><span class="n1">Budget_2024.xlsx</span><span class="bd tg">Tax 2024</span></div><div class="hx-cell b"><q></q>Budget_2024.xlsx<span class="bd"></span></div><i class="g"></i></div>
+            <div class="hx-row" style="--i:5;--t:var(--c-docs)"><div class="hx-cell s new"><q></q><span class="pth">Downloads\</span>Scan_0412.pdf<span class="bd">new · kept</span></div><div></div><div></div></div>
+            <i class="scan"></i>
+          </div>
+          <div class="hx-cap"><p id="hx-cap"></p><span class="sum">5 deleted · 1 kept · copies safe</span></div>
+        </div>
+        <h3>What BitBurrow promises</h3>
+        <ul>
+          <li><span><b>Originals stay put</b>It reads and copies. Cleanup is optional and deletes only originals whose copy is verified.</span></li>
+          <li><span><b>Everything stays local</b>No account, no cloud, no upload. The catalog lives on this computer.</span></li>
+          <li><span><b>Copies are checked</b>A file only counts as backed up once its copy has been verified.</span></li>
+          <li><span><b>Explicit files stay apart</b>Files you mark Explicit are kept out of collections and copied to a separate folder.</span></li>
+        </ul>
+      </div>
+      <div class="hf">Press <kbd style="margin:0">F1</kbd> to open this again
+        <button class="btn primary" data-help-close>Got it<kbd>Esc</kbd></button></div>
+    </div>
+  </div>
+  <footer class="statusbar">
+    <span class="row"><svg viewBox="0 0 12 12"><rect x="1.5" y="2.5" width="9" height="7"/><path d="M1.5 5h9"/></svg>Local catalog</span>
+    <span data-cl="sbo">Originals remain in place</span>
+    <span id="sb-page">1 backup location &nbsp;·&nbsp; 60 files</span>
+    <span class="push"></span>
+    <span>Local processing</span>
+    <span>BitBurrow 0.4.0 · x64</span>
+  </footer>
+</div>
+</div>
+
+<script>
+// ----- Collect files rows (sample data, same as the render harness) -----
+const C = { Generic: 'var(--c-generic)', Videos: 'var(--c-videos)', Documents: 'var(--c-docs)', Images: 'var(--c-images)' };
+const rows = [
+  { d: 0, folder: 1, name: 'E:\\', done: 38, count: 60, sel: 1 },
+  { d: 1, folder: 1, name: 'Downloads', done: 11, count: 15 },
+  { d: 2, name: 'archive_01.zip', v: 1, cat: 'Generic', size: '535.8 MB' },
+  { d: 2, name: 'Trip_09.mp4', cat: 'Videos', size: '425.2 MB', pk: 1 },
+  { d: 2, name: 'Invoice_013.pdf', cat: 'Documents', size: '223.3 MB' },
+  { d: 2, name: 'Notes_15.docx', v: 1, cat: 'Documents', size: '423.2 MB' },
+  { d: 2, name: 'archive_22.zip', cat: 'Generic', size: '665.9 MB', pk: 1 },
+  { d: 2, name: 'Beach_23.png', v: 1, cat: 'Images', size: '18.4 MB' },
+  { d: 2, name: 'IMG_0025.jpg', cat: 'Images', size: '101.7 MB', pk: 1 },
+  { d: 2, name: 'Notes_31.docx', v: 1, cat: 'Documents', size: '147.1 MB' },
+  { d: 2, name: 'Trip_37.mp4', v: 1, cat: 'Videos', size: '612.4 MB' },
+  { d: 2, name: 'archive_40.zip', cat: 'Generic', size: '88.0 MB' },
+  { d: 1, folder: 1, name: 'Photos', done: 9, count: 14 },
+];
+const X = 402; // Status column = table width − 410 (tags shown when the table is wider than 785)
+document.getElementById('rows').innerHTML = rows.map(r => {
+  const nx = 11 + r.d * 16;
+  if (r.folder) return `<div class="tr folder${r.sel ? ' sel' : ''}">
+    <span class="chev" style="left:${nx + 2}px"></span><span class="fold" style="left:${nx + 17}px"></span>
+    <span class="nm" style="left:${nx + 43}px">${r.name}</span>
+    <span class="cnt${r.done ? ' done' : ''}" style="left:${X}px">${r.done} / ${r.count}</span></div>`;
+  return `<div class="tr" style="--c:${C[r.cat]}">
+    <span class="doc" style="left:${nx + 20}px"></span><span class="nm" style="left:${nx + 43}px">${r.name}</span>
+    <span class="st${r.v ? ' v' : ''}" style="left:${X}px">${r.v ? 'Verified' : 'Ready'}</span>${r.v ? `<span class="tick" style="left:${X + 3}px"></span>` : ''}
+    <span class="badge" style="left:${X + 104}px">${r.cat}</span>
+    <span style="left:${X + 218}px">${r.size}</span></div>`;
+}).join('');
+
+// improved table: tinted badges, teal status, mini progress on folders
+const X2 = 440;
+Object.assign(document.getElementById('cx-h-st').style, { left: X2 + 'px' });
+Object.assign(document.getElementById('cx-h-ty').style, { left: X2 + 104 + 'px' });
+Object.assign(document.getElementById('cx-h-sz').style, { left: X2 + 214 + 'px' });
+document.getElementById('rows2').innerHTML = rows.map(r => {
+  const nx = 11 + r.d * 16;
+  if (r.folder) return `<div class="tr folder${r.sel ? ' sel' : ''}">
+    <span class="chev" style="left:${nx + 2}px"></span><span class="fold" style="left:${nx + 17}px"></span>
+    <span class="nm" style="left:${nx + 43}px">${r.name}</span>
+    <span class="cnt${r.done ? ' done' : ''}" style="left:${X2}px">${r.done} / ${r.count}</span>
+    <span class="mini" style="left:${X2 + 52}px"><i style="width:${Math.round(100 * r.done / r.count)}%"></i></span></div>`;
+  return `<div class="tr${r.pk ? ' pk' : ''}" style="--c:${C[r.cat]}">
+    <span class="doc" style="left:${nx + 20}px"></span><span class="nm" style="left:${nx + 43}px">${r.name}</span>
+    <span class="st${r.v ? ' v' : ''}" style="left:${X2}px">${r.v ? 'Verified' : 'Ready'}</span>${r.v ? `<span class="tick" style="left:${X2 + 3}px"></span>` : ''}
+    <span class="badge2" style="left:${X2 + 104}px">${r.cat}</span>
+    <span style="left:${X2 + 214}px">${r.size}</span></div>`;
+}).join('');
+document.getElementById('cx-prev').addEventListener('click', e => {
+  const b = e.currentTarget, off = b.classList.toggle('on') === false;
+  document.querySelector('.cx-side').classList.toggle('hidden', off);
+  document.querySelector('.cx-split').classList.toggle('hidden', off);
+  b.dataset.tip = off ? 'Show details panel' : 'Hide details panel';
+});
+document.querySelector('.cx-side .dh .cx-ib').addEventListener('click', () => document.getElementById('cx-prev').click());
+document.querySelectorAll('.cx-pills, .cx-bar').forEach(g => g.addEventListener('click', e => {
+  const t = e.target.closest('.cx-pill, .cx-tab'); if (!t || !g.contains(t)) return;
+  const sel = t.classList.contains('cx-pill') ? '.cx-pill' : '.cx-tab';
+  t.parentElement.querySelectorAll(':scope > ' + sel).forEach(x => x.classList.toggle('on', x === t));
+}));
+
+// ----- New collection (sample tree = the render harness: Downloads 15, Photos\2024 14, Photos\2025 6, Projects\Site 12, Work 13) -----
+const leaves = [['Downloads', 15], ['Photos\\2024', 14], ['Photos\\2025', 6], ['Projects\\Site', 12], ['Work', 13]];
+const kinds = [['Trip_', '.mp4', 'Videos'], ['archive_', '.zip', 'Generic'], ['Invoice_0', '.pdf', 'Documents'], ['IMG_00', '.jpg', 'Images'], ['Notes_', '.docx', 'Documents'], ['Beach_', '.png', 'Images']];
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const files = [];
+leaves.forEach(([dir, n]) => { for (let i = 0; i < n; i++) {
+  const k = kinds[(files.length * 5 + i) % kinds.length], id = files.length;
+  const mb = k[2] === 'Images' ? 2 + rnd() * 120 : k[2] === 'Documents' ? 1 + rnd() * 400 : 20 + rnd() * 860;
+  files.push({ id, dir, name: k[0] + String(id).padStart(2, '0') + k[1], cat: k[2], mb });
+} });
+// old screen file list (shows the double backslash bug as today)
+document.getElementById('ob-files').innerHTML = files.slice(0, 10).map(f =>
+  `<div class="ob-fr"><i></i><div>${f.name}<small>E:\\\\${f.dir}</small></div><em>${f.mb.toFixed(1)} MB</em></div>`).join('');
+
+const tree = [ // path, depth
+  ['', 0], ['Downloads', 1], ['Photos', 1], ['Photos\\2024', 2], ['Photos\\2025', 2], ['Projects', 1], ['Projects\\Site', 2], ['Work', 1]];
+const under = p => files.filter(f => p === '' || f.dir === p || f.dir.startsWith(p + '\\'));
+const picked = new Set(files.filter(f => (f.dir === 'Photos\\2024' && f.id % 4) || f.dir === 'Work').map(f => f.id));
+let active = 'Photos\\2024';
+const fmt = mb => mb >= 1024 ? (mb / 1024).toFixed(1) + ' GB' : mb.toFixed(1) + ' MB';
+const state = list => { const n = list.filter(f => picked.has(f.id)).length; return n === 0 ? '' : n === list.length ? 'on' : 'mix'; };
+function nb() {
+  document.getElementById('nb-tree').innerHTML = tree.map(([p, d]) => {
+    const list = under(p), n = list.filter(f => picked.has(f.id)).length, leaf = leaves.some(l => l[0] === p);
+    return `<div class="nb-tr${p === active ? ' act' : ''}" data-p="${p}" style="padding-left:${8 + d * 18}px">
+      <span class="chev${leaf ? ' leaf' : ''}"></span><span class="nb-cb ${state(list)}" data-cb="${p}"></span><span class="fi"></span>
+      <span>${p === '' ? 'E:\\' : p.split('\\').pop()}</span>
+      <span class="ct${n ? ' some' : ''}">${n ? n + ' of ' + list.length : list.length}</span></div>`;
+  }).join('');
+  const list = under(active), sub = !leaves.some(l => l[0] === active);
+  document.getElementById('nb-ftitle').innerHTML = ['E:\\', ...(active ? active.split('\\') : [])].map((s, i, a) => i === a.length - 1 ? `<b>${s}</b>` : `<i>${s}</i><i>›</i>`).join('');
+  document.getElementById('nb-fcount').textContent = list.length + ' files';
+  document.getElementById('nb-all').className = 'nb-cb ' + state(list);
+  document.getElementById('nb-list').innerHTML = list.map(f => `<div class="nb-fr${picked.has(f.id) ? ' on' : ''}" data-f="${f.id}" style="--c:${C[f.cat]}">
+    <span class="nb-cb ${picked.has(f.id) ? 'on' : ''}"></span>
+    <span class="nm"><span class="doc"></span><span>${f.name}${sub ? `<small>${f.dir}</small>` : ''}</span></span>
+    <span class="badge2">${f.cat}</span><span class="sz">${fmt(f.mb)}</span></div>`).join('');
+  const sel = files.filter(f => picked.has(f.id)), dirs = new Set(sel.map(f => f.dir)), name = document.getElementById('nb-name').value.trim();
+  document.getElementById('nb-n').textContent = sel.length ? `${sel.length} files selected` : 'No files selected';
+  document.getElementById('nb-sz').innerHTML = sel.length ? `· <span class="ok">${fmt(sel.reduce((s, f) => s + f.mb, 0))}</span>` : '';
+  document.getElementById('nb-from').textContent = sel.length ? `from ${dirs.size} folder${dirs.size > 1 ? 's' : ''} · Explicit and held items are left out` : 'Tick folders or files to add them';
+  const bad = name.match(/[:*?"<>|\\]/), taken = ['holidays', 'work 2023'].includes(name.toLowerCase()), reserved = /^(con|prn|aux|nul|com\d|lpt\d)$/i.test(name);
+  const err = bad ? `Can't contain “${bad[0]}” · try “${name.replace(/[:*?"<>|\\]/g, ' ').replace(/\s+/g, ' ').trim()}”` : taken ? `You already have a collection called “${name}”` : reserved ? `“${name}” is a name Windows reserves` : '';
+  document.getElementById('nb-err').textContent = err;
+  document.getElementById('nb-why').textContent = !name ? 'Add a name to create the collection' : err ? 'Fix the name to create the collection' : !sel.length ? 'Select at least one file' : '';
+  document.getElementById('nb-name').classList.toggle('bad', !name || !!err);
+  document.getElementById('nb-create').disabled = !name || !!err || !sel.length;
+  document.getElementById('nb-dn').textContent = sel.length + ' files';
+  document.getElementById('nb-dname').textContent = name || 'Untitled';
+  document.getElementById('nb-clear').disabled = !sel.length;
+}
+const setAll = (list, on) => list.forEach(f => on ? picked.add(f.id) : picked.delete(f.id));
+document.getElementById('nb-tree').addEventListener('click', e => {
+  const cb = e.target.closest('[data-cb]');
+  if (cb) { const l = under(cb.dataset.cb); setAll(l, state(l) !== 'on'); }
+  else { const r = e.target.closest('.nb-tr'); if (r) active = r.dataset.p; }
+  nb();
+});
+document.getElementById('nb-all').addEventListener('click', () => { const l = under(active); setAll(l, state(l) !== 'on'); nb(); });
+document.getElementById('nb-list').addEventListener('click', e => {
+  const r = e.target.closest('.nb-fr'); if (!r) return; const id = +r.dataset.f;
+  picked.has(id) ? picked.delete(id) : picked.add(id); nb();
+});
+document.getElementById('nb-clear').addEventListener('click', () => { picked.clear(); nb(); });
+document.getElementById('nb-name').addEventListener('input', nb);
+nb();
+
+// ----- switches -----
+const win = document.getElementById('win');
+let cxNew = true, cur = 'dash';
+const sbText = { dash: '1 backup location &nbsp;·&nbsp; 60 files', collect: 'E:\\ &nbsp;·&nbsp; 60 files &nbsp;·&nbsp; <span class="ok">38 copied</span> &nbsp;·&nbsp; 22 to copy', new: 'New collection &nbsp;·&nbsp; E:\\ &nbsp;·&nbsp; 60 files' };
+function go(p) {
+  cur = p;
+  const id = 'p-' + p + (cxNew ? '2' : '');
+  document.querySelectorAll('.page').forEach(x => x.classList.toggle('on', x.id === id));
+  document.querySelectorAll('.gh[data-go], .otab[data-go]').forEach(x => x.classList.toggle('on', x.dataset.go === (p === 'new' ? 'collect' : p)));
+  document.querySelectorAll('[data-group="page"] button').forEach(x => x.setAttribute('aria-pressed', String(x.dataset.v === p)));
+  document.getElementById('sb-page').innerHTML = sbText[p];
+}
+const apply = {
+  mode: v => { win.classList.toggle('before', v === 'before'); win.classList.toggle('after', v === 'after'); },
+  page: go,
+  cx: v => { cxNew = v === 'new'; go(cur); },
+  win: v => win.classList.toggle('max', v === 'max'),
+  active: v => win.classList.toggle('underline', v === 'line'),
+  drag: v => document.body.classList.toggle('show-drag', v === 'on'),
+  ux2: v => { document.querySelectorAll('[data-group="ux"] button').forEach(x => x.setAttribute('aria-pressed', 'false')); apply.ux(v); },
+  ux: v => {
+    const was = win.dataset.ux; win.dataset.ux = v;
+    if (!v.startsWith('clean')) document.querySelectorAll('[data-group="ux2"] button').forEach(x => x.setAttribute('aria-pressed', 'false'));
+    if (v.startsWith('clean')) { ccOk.checked = false; ccDel.disabled = true; renderClean(v); } else if (was && was.startsWith('clean')) clRestore();
+    if (v === 'off') { if (was === 'name') setName('Road trips 2024'); return; }
+    if (!cxNew) document.querySelector('[data-group="cx"] [data-v="new"]').click();
+    go({ dash: 'dash', name: 'new', discard: 'new' }[v] || (v.startsWith('clean') ? 'dash' : 'collect'));
+    if (v === 'name') setName('Work: 2024'); else if (was === 'name') setName('Road trips 2024');
+  },
+};
+function setName(t) { document.getElementById('nb-name').value = t; nb(); }
+const uxOff = () => document.querySelector('[data-group="ux"] [data-v="off"]').click();
+document.querySelectorAll('[data-ux-close]').forEach(b => b.addEventListener('click', uxOff));
+
+// ----- source cleanup: file model + safety rules -----
+// A source file may be deleted only when whyKeep() returns null. Any reason keeps the file.
+function whyKeep(f, bk) {
+  if (f.ignored || f.excluded) return 'ignored or excluded';
+  if (f.newSinceScan) return 'arrived after the scan';
+  if (f.held) return 'waiting for review';
+  if (!f.copied) return 'not copied yet';
+  if (!bk.connected) return 'backup drive not connected';
+  if (!f.copyExists) return 'copy is missing from Backup A';
+  if (f.copyHash !== f.hash) return "copy doesn't match the original (damaged)";
+  if (!f.srcExists) return 'original is already gone';
+  if (f.srcHashNow !== f.hash) return 'original changed after it was copied';
+  if (f.copyPath === f.path) return 'the copy is the original';
+  if (f.locked) return 'in use by another program';
+  return null;
+}
+// Cleanup is offered only when nothing is pending anywhere in the source set.
+function gates(files, bk) {
+  return [
+    { ok: bk.scanComplete, t: 'Sources fully scanned', d: ok => ok ? `${files.length} files on E:\\ · scanned 2 min ago` : 'scan not finished' },
+    { n: files.filter(f => !f.copied).length, t: 'Every file copied', d: n => n ? `${n} not copied yet` : `${files.length} of ${files.length} on Backup A`, act: 'Back up' },
+    { n: files.filter(f => f.copied && (!f.copyExists || f.copyHash !== f.hash)).length, t: 'Copies match originals', d: n => n ? `${n} missing or damaged (SHA-256)` : `${files.filter(f => f.copied).length} of ${files.filter(f => f.copied).length} match (SHA-256)`, act: 'Copy again' },
+    { n: files.filter(f => f.copied && f.srcHashNow !== f.hash).length, t: 'Originals unchanged since copy', d: n => n ? `${n} changed after copying` : 'size, date and hash still match', act: 'Back up again' },
+    { n: files.filter(f => f.held || f.skipped).length, t: 'Nothing held or skipped', d: n => n ? `${n} wait for review` : 'Explicit copies in their own folder', act: 'Review' },
+    { ok: bk.connected && !bk.running, t: 'Backup A connected, no job running', d: ok => ok ? 'E:\\BitBurrow\\Backup A readable' : 'reconnect the drive' },
+  ].map(g => { const ok = 'ok' in g ? g.ok : g.n === 0; return { ok, t: g.t, d: g.d('ok' in g ? g.ok : g.n), act: ok ? '' : g.act || '' }; });
+}
+function mkFiles(kind) {
+  const F = [], bk = { connected: true, scanComplete: true, running: false };
+  const add = (n, gb, o) => { for (let i = 0; i < n; i++) { const id = F.length; F.push(Object.assign({ name: `file_${id}`, path: `E:\\f${id}`, copyPath: `E:\\BitBurrow\\Backup A\\f${id}`, size: gb / n, hash: 'h' + id, srcHashNow: 'h' + id, copied: true, copyExists: true, copyHash: 'h' + id, srcExists: true }, o)); } };
+  const all = kind !== 'block';
+  add(1, 0.02, { name: 'Budget_2024.xlsx' }); add(1, 0.4, { name: 'Trip_04.mp4' }); add(36, 16.08, {});
+  add(1, 0.1, { explicit: true, copied: all }); add(18, 7.0, { copied: all });
+  add(3, 0.7, { held: !all, copied: all });
+  F.forEach(f => { if (!f.copied) { f.copyExists = false; f.copyHash = null; } });
+  if (kind === 'done') F[1].locked = true;                       // opened in a player while cleanup ran
+  if (kind === 'abort') { F[0].srcHashNow = 'edited'; F[1].copyHash = 'bad'; }   // found by the final check
+  return { F, bk };
+}
+// Two phases: preflight re-reads everything and aborts on any problem; then per-file recheck + delete.
+function runCleanup(F, bk) {
+  const pre = F.map(f => ({ f, why: (f.locked ? null : whyKeep(f, bk)) })).filter(x => x.why);
+  if (pre.length) return { aborted: true, problems: pre };
+  const kept = [], deleted = [];
+  F.forEach(f => { const why = whyKeep(f, bk); why ? kept.push({ f, why }) : deleted.push(f); });
+  return { aborted: false, kept, deleted };
+}
+const gb = x => x.toFixed(1) + ' GB', sum = a => a.reduce((t, f) => t + f.size, 0);
+const clSaved = {};
+function clSet(k, v, attr) { const el = document.querySelector(`[data-cl="${k}"]`); if (!el) return;
+  if (!(k in clSaved)) clSaved[k] = attr ? el.getAttribute(attr) : el.innerHTML;
+  attr ? el.setAttribute(attr, v) : (el.innerHTML = v); }
+function clRestore() { for (const k in clSaved) { const el = document.querySelector(`[data-cl="${k}"]`);
+  ['donut', 'sbar'].includes(k) ? el.setAttribute('style', clSaved[k]) : (el.innerHTML = clSaved[k]); delete clSaved[k]; }
+  document.querySelector('[data-cl="r1b"]').disabled = false; }
+function renderClean(v) {
+  const kind = v.slice(6), { F, bk } = mkFiles(kind === 'confirm' ? 'ready' : kind);
+  const res = (kind === 'done' || kind === 'abort') ? runCleanup(F, bk) : null;
+  // after a stopped cleanup the dashboard shows what the final check found
+  if (res && res.aborted) res.problems.forEach(({ f }) => { f.copied = f.copyHash === f.hash && f.srcHashNow === f.hash; });
+  const good = F.filter(f => f.copied && f.copyHash === f.hash && f.srcHashNow === f.hash), rest = F.length - good.length, pc = good.length / F.length * 100;
+  clSet('sub', `1 backup location &nbsp;·&nbsp; ${gb(sum(good))} of 24.3 GB copied`);
+  clSet('donut', `background:conic-gradient(var(--green) 0 ${pc.toFixed(1)}%, var(--blue) 0)`, 'style');
+  clSet('cn', good.length); clSet('nn', rest); clSet('pct', Math.floor(pc) + '% copied'); clSet('sg', gb(sum(good)));
+  clSet('sbar', `width:${pc.toFixed(1)}%;background:var(--green)`, 'style');
+  clSet('cs', res && !res.aborted ? `${gb(sum(good))} · verified · ${res.deleted.length} originals deleted from E:\\` : `${gb(sum(good))} · verified on the backup`);
+  clSet('ns', rest ? (kind === 'abort' ? `${gb(sum(F.filter(f => !good.includes(f))))} · need copying again` : `${gb(sum(F.filter(f => !good.includes(f))))} · 19 ready, 3 wait for review`) : 'Nothing left to copy');
+  const done = res && !res.aborted;
+  clSet('kf', done ? `${res.deleted.length} originals deleted from E:\\` : 'Originals stay in place');
+  clSet('sbo', done ? `${res.deleted.length} originals deleted · ${res.kept.length} kept` : 'Originals remain in place');
+  const r1b = document.querySelector('[data-cl="r1b"]');
+  clSet('r1', rest ? (kind === 'abort' ? `<b>${rest} files need copying again</b><span>found by the cleanup's final check</span>` : `<b>19 files ready to copy</b><span>7.1 GB · 3 files wait for review first</span>`) : `<b>Nothing left to copy</b><span>all ${F.length} files have a verified copy on Backup A</span>`);
+  clSet('r1b', rest ? (kind === 'abort' ? `Back up ${rest} files` : 'Back up ready files') : 'Back up ready files'); r1b.disabled = !rest;
+
+  const G = gates(F, bk), allOk = G.every(g => g.ok), row = document.getElementById('cl-row'), btn = document.getElementById('cl-btn');
+  const txt = document.getElementById('cl-txt'), checks = document.getElementById('cl-checks');
+  row.classList.toggle('ok', !!(res && !res.aborted));
+  btn.style.display = res ? 'none' : ''; btn.disabled = !allOk;
+  btn.title = allOk ? '' : 'Available once every file passes the checks below';
+  const grid = `<div class="g">${G.map(g => `<div class="cl-ck ${g.ok ? '' : 'no'}"><i>${g.ok ? '✓' : '✕'}</i><b>${g.t}</b><span>${g.d}${g.act ? `<span class="lk">${g.act}</span>` : ''}</span></div>`).join('')}</div>`;
+  if (!res) {
+    txt.innerHTML = allOk
+      ? `<b>Free up ${gb(sum(F))} on E:\\<span class="opt">optional</span></b><span>All ${F.length} originals have a verified copy on Backup A. You can delete them from E:\\, or keep them.</span>`
+      : `<b>Delete source files: not available yet<span class="opt">optional</span></b><span>Every file on E:\\ needs a verified copy first. ${G.filter(g => !g.ok).length} checks need attention.</span>`;
+    checks.innerHTML = grid + '<div class="ft">Every file is checked again right before it\'s deleted. If anything fails, nothing is deleted.</div>';
+  } else if (res.aborted) {
+    row.querySelector('.ic').style.cssText = '';
+    txt.innerHTML = `<b>Cleanup stopped: nothing was deleted</b><span>The final check found ${res.problems.length} problems. Fix them and cleanup becomes available again.</span>`;
+    checks.innerHTML = `<div class="cl-list">${res.problems.map(p => `<div>${p.f.name}<span>${p.why} · <em>${p.why.startsWith('copy') ? 'Copy again' : 'Back up again'}</em></span></div>`).join('')}</div>`;
+  } else {
+    txt.innerHTML = `<b>Cleanup finished: ${res.deleted.length} originals deleted, ${res.kept.length} kept</b><span>${gb(sum(res.deleted))} freed on E:\\ · all ${F.length} copies on Backup A re-read and readable</span>`;
+    checks.innerHTML = `<div class="cl-list">${res.kept.map(k => `<div>${k.f.name}<span>kept: ${k.why}, still backed up · <em>Try again</em></span></div>`).join('')}</div>`;
+  }
+  const n = F.length;
+  document.getElementById('cc-title').textContent = `Delete ${n} originals from E:\\?`;
+  document.getElementById('cc-files').innerHTML = `${n} originals · ${gb(sum(F))} · includes ${F.filter(f => f.explicit).length} Explicit file (name hidden)`;
+  document.getElementById('cc-del').textContent = `Delete ${n} originals`;
+}
+const ccOk = document.getElementById('cc-ok'), ccDel = document.getElementById('cc-del');
+ccOk.addEventListener('change', () => { ccDel.disabled = !ccOk.checked; });
+const uxPick = v => document.querySelector(`[data-group="ux2"] [data-v="${v}"]`).click();
+document.getElementById('cl-btn').addEventListener('click', e => { if (!e.currentTarget.disabled) uxPick('clean-confirm'); });
+document.getElementById('cc-keep').addEventListener('click', () => uxPick('clean-ready'));
+ccDel.addEventListener('click', () => { if (ccOk.checked) uxPick('clean-done'); });
+
+// ----- help: animated steps -----
+const HX_CAP = [
+  '<b>Your folders.</b> Your files live in folders on your drives. BitBurrow reads them where they are and never moves them.',
+  '<b>Collect.</b> BitBurrow scans each source and lists every file in its local catalog, sorted by type.',
+  '<b>Organize (optional).</b> Tag files, group them into collections and give them friendlier names. Only the catalog changes; the originals stay exactly as they are.',
+  '<b>Back up.</b> Each file is copied to Backup A, then the copy is read back and its SHA-256 compared with the original.',
+  '<b>Clean up (optional).</b> Delete originals that have a verified copy. BitBurrow first re-reads every original and copy; if one is missing, changed or damaged, it deletes nothing. Files with no copy, like this new scan, are never touched.',
+];
+const hx = document.getElementById('hx'); let hxStep = 1, hxTimer = null, hxPlay = !matchMedia('(prefers-reduced-motion: reduce)').matches;
+function hxShow(n) {
+  hxStep = n; hx.dataset.s = n;
+  for (let k = 2; k <= 5; k++) hx.classList.toggle('st' + k, n >= k);
+  hx.querySelectorAll('.hx-tabs [data-s]').forEach(b => { const k = +b.dataset.s; b.classList.toggle('on', k === n); b.classList.toggle('done', k < n); });
+  document.getElementById('hx-cap').innerHTML = HX_CAP[n - 1];
+  clearTimeout(hxTimer); if (hxPlay && win.classList.contains('help-open')) hxTimer = setTimeout(() => hxShow(n % 5 + 1), n === 5 ? 6500 : n === 4 ? 4200 : 3400);
+}
+function hxSetPlay(on) { hxPlay = on; const b = document.getElementById('hx-pp'); b.textContent = on ? '❚❚' : '▶'; b.title = on ? 'Pause' : 'Play'; hxShow(hxStep); }
+document.getElementById('hx-tabs').addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return;
+  if (b.id === 'hx-pp') hxSetPlay(!hxPlay); else { if (+b.dataset.s === hxStep) { hxShow(1); requestAnimationFrame(() => hxShow(+b.dataset.s)); } else hxShow(+b.dataset.s); } });
+const helpOn = on => { win.classList.toggle('help-open', on); if (on) { hxShow(1); } else clearTimeout(hxTimer); };
+document.getElementById('help-btn').addEventListener('click', () => helpOn(true));
+document.querySelectorAll('[data-help-close]').forEach(b => b.addEventListener('click', () => helpOn(false)));
+document.getElementById('help').addEventListener('click', e => { if (e.target.id === 'help') helpOn(false); });
+document.addEventListener('keydown', e => {
+  if (e.key === 'F1') { e.preventDefault(); helpOn(true); }
+  else if (e.key === 'Escape' && win.classList.contains('help-open')) { e.stopImmediatePropagation(); helpOn(false); }
+}, true);
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && ['remove', 'explicit', 'backup', 'discard'].includes(win.dataset.ux)) uxOff();
+  else if (e.key === 'Escape' && win.dataset.ux === 'clean-confirm') uxPick('clean-ready'); });
+document.getElementById('nb-cancel').addEventListener('click', () => picked.size
+  ? document.querySelector('[data-group="ux"] [data-v="discard"]').click() : go('collect'));
+document.querySelectorAll('.seg').forEach(seg => seg.addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+  apply[seg.dataset.group](b.dataset.v);
+}));
+document.querySelectorAll('[data-go]').forEach(t => t.addEventListener('click', () => go(t.dataset.go)));
+document.getElementById('drag').addEventListener('dblclick', () => document.querySelector('[data-group="win"] button:not([aria-pressed="true"])').click());
+// open a page from the URL: window-bar.html#collect
+go('dash');
+if (location.hash === '#collect') go('collect');
+if (location.hash === '#dash-old') { document.querySelector('[data-group="cx"] [data-v="old"]').click(); go('dash'); }
+if (location.hash === '#collect-old') { document.querySelector('[data-group="cx"] [data-v="old"]').click(); go('collect'); }
+if (location.hash === '#new') go('new');
+if (location.hash === '#new-old') { document.querySelector('[data-group="cx"] [data-v="old"]').click(); go('new'); }
+if (location.hash === '#help') { apply.mode('after'); helpOn(true); }
+if (location.hash.startsWith('#ux-')) document.querySelector(`[data-group^="ux"] [data-v="${location.hash.slice(4)}"]`)?.click();
+const hxm = location.hash.match(/^#help-(\d)$/); if (hxm) { apply.mode('after'); hxPlay = false; helpOn(true); hxSetPlay(false); hxShow(+hxm[1]); }
+if (location.hash === '#today-collect') { apply.mode('before'); go('collect'); }
+</script>
+</body>
+</html>

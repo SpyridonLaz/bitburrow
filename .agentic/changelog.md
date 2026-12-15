@@ -2,6 +2,19 @@
 
 Newest first. One line per change.
 
+## 2026-12-15
+- Nav merged into a 40px window bar (logo, Dashboard / Collect files, watcher chip, help button); footer replaced by a 24px status bar
+- Help modal (? button or F1) explains what BitBurrow does and what it promises
+- Dialogs moved to egui Modal; destructive confirms are red, Enter confirms only safe ones
+- Dropping folders shows an overlay; single files are refused with a note instead of failing silently
+- Undo toast (Ctrl+Z, 8 s) for tag, reason, collection and move edits; cleared after any scan, copy or load
+- Dashboard: 20px margins like Collect, Add backup tooltip, "ready · to review" chips, ready size in the copy action, location menu (Rename, Show in Explorer, Remove)
+- Collect: scan-error banner with Retry, new-files banner with Review now, navy selection bar, busy tooltips, Remove source asks first
+- File menu: selection header, Back up / Copy N files, tag and collection submenus show ✓ / "k of N"
+- New collection: live name check, Create disabled with the reason, Cancel asks before discarding ticked files
+- Review fixes: Remove source is no longer styled as destructive and says collected files stay in the catalog (the engine keeps them); "Possible explicit" is not undoable; any new edit drops the older undo; Enter can't confirm a dialog on the frame it opened; nav clicks also ask before discarding a collection; ready size reads "Loading the catalog…" while loading; Ctrl+Shift+Z no longer undoes; New tag refuses commas
+- Custom title bar: Windows caption removed (undecorated window, starts maximised); the app bar holds the nav, drag area, double-click maximise, Minimise/Maximise/Close and edge resizing.
+
 ## 2026-12-14
 - `../docs/refactor-plan.md` now wins over the 2.5 spec; superseded 2.5 ideas moved from `CLAUDE.md` to `proposed.md`. Legacy WPF stays buildable.
 - agentic-sync: 14 files added, 2 open questions answered.

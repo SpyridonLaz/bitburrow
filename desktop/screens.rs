@@ -40,6 +40,10 @@ fn text_clip(ui: &Ui, r: Rect, s: &str, size: f32, c: Color32) {
         );
 }
 fn button(ui: &Ui, r: Rect, s: &str, primary: bool) -> bool {
+    button_resp(ui, r, s, primary).clicked()
+}
+/// Like `button`, but returns the response so callers can add tooltips.
+fn button_resp(ui: &Ui, r: Rect, s: &str, primary: bool) -> Response {
     let response = ui.interact(
         r,
         ui.scope_id().with((s, r.min.x as i32, r.min.y as i32)),
@@ -69,7 +73,7 @@ fn button(ui: &Ui, r: Rect, s: &str, primary: bool) -> bool {
         14.,
         if primary { WHITE } else { INK },
     );
-    response.on_hover_cursor(CursorIcon::PointingHand).clicked()
+    response.on_hover_cursor(CursorIcon::PointingHand)
 }
 fn sub(ui: &mut Ui, r: Rect, id: &str) -> Ui {
     let mut u = ui.new_child(
@@ -137,7 +141,147 @@ fn eye(ui: &Ui, r: Rect, unblurred: bool) {
         );
     }
 }
+fn bold(size: f32) -> FontId {
+    FontId::new(size, FontFamily::Name("heading".into()))
+}
+fn text_width(ui: &Ui, s: &str, f: FontId) -> f32 {
+    ui.painter().layout_no_wrap(s.to_string(), f, INK).size().x
+}
+fn diamond(ui: &Ui, c: Pos2, r: f32, stroke: Stroke) {
+    ui.painter().add(Shape::closed_line(
+        vec![c + vec2(-r, 0.), c - vec2(0., r), c + vec2(r, 0.), c + vec2(0., r)],
+        stroke,
+    ));
+}
+/// Ghost nav button in the app bar; returns (clicked, width).
+fn ghost(ui: &Ui, x: f32, name: &str, on: bool, icon: u8) -> (bool, f32) {
+    let tw = text_width(ui, name, FontId::proportional(12.));
+    let r = rect(x, 7., 10. + 14. + 6. + tw + 10., 26.);
+    let resp = ui.interact(r, Id::unique(name), Sense::click());
+    let p = ui.painter();
+    if on {
+        p.rect(
+            r,
+            4,
+            Color32::from_rgb(225, 243, 240),
+            Stroke::new(1., Color32::from_rgb(127, 184, 175)),
+            StrokeKind::Inside,
+        );
+    } else if resp.hovered() {
+        p.rect_filled(r, 4, Color32::from_rgb(233, 239, 243));
+    }
+    let ink = if on || resp.hovered() { INK } else { MUTED };
+    let s = Stroke::new(1.3, if on { TEAL } else { ink });
+    let o = pos2(r.left() + 10., r.center().y - 7.);
+    if icon == 0 {
+        for (dx, dy) in [(0., 0.), (8., 0.), (0., 8.), (8., 8.)] {
+            p.rect_stroke(rect(o.x + dx, o.y + dy, 6., 6.), 1, s, StrokeKind::Inside);
+        }
+    } else {
+        p.add(Shape::closed_line(
+            vec![
+                o + vec2(0., 2.),
+                o + vec2(5., 2.),
+                o + vec2(6.5, 4.),
+                o + vec2(14., 4.),
+                o + vec2(14., 13.),
+                o + vec2(0., 13.),
+            ],
+            s,
+        ));
+    }
+    p.text(
+        pos2(r.left() + 30., r.center().y),
+        Align2::LEFT_CENTER,
+        name,
+        FontId::proportional(12.),
+        ink,
+    );
+    (
+        resp.on_hover_cursor(CursorIcon::PointingHand).clicked(),
+        r.width(),
+    )
+}
+/// Width of the minimise / maximise / close buttons together (3 × 46px, like Windows).
+const CAPS: f32 = 138.;
 impl Desktop {
+    /// Window chrome for the undecorated window: drag area, caption buttons, edge resizing.
+    /// Like a native window, the chrome is blocked while a dialog or help is open (egui Modal
+    /// blocks every layer below it); Alt+F4 and the taskbar still work then.
+    fn window_frame(&mut self, ui: &mut Ui, ctx: &Context, w: f32) {
+        let max = ctx.input(|i| i.viewport().maximized.unwrap_or(false));
+        // Empty bar space moves the window; double-click toggles maximise. Nav and buttons are
+        // added later, so they sit on top of this and keep their own clicks.
+        let drag = ui.interact(rect(0., 0., w - CAPS, 39.), Id::unique("bitburrow-drag"), Sense::click_and_drag());
+        if drag.double_clicked() {
+            ctx.send_viewport_cmd(ViewportCommand::Maximized(!max))
+        } else if drag.drag_started_by(PointerButton::Primary) {
+            ctx.send_viewport_cmd(ViewportCommand::StartDrag)
+        }
+        let glyph = Color32::from_rgb(20, 46, 64);
+        for (i, tip) in ["Minimise", if max { "Restore" } else { "Maximise" }, "Close"].into_iter().enumerate() {
+            let r = rect(w - CAPS + i as f32 * 46., 0., 46., 39.);
+            let resp = ui.interact(r, Id::unique(("bitburrow-cap", i)), Sense::click());
+            let close = i == 2;
+            if resp.hovered() {
+                fill(ui, r, if close { Color32::from_rgb(196, 43, 28) } else { Color32::from_rgb(233, 239, 243) })
+            }
+            let ink = Stroke::new(1., if close && resp.hovered() { WHITE } else { glyph });
+            let c = r.center();
+            let p = ui.painter();
+            match i {
+                0 => {
+                    p.line_segment([pos2(c.x - 5., c.y + 0.5), pos2(c.x + 5., c.y + 0.5)], ink);
+                }
+                1 if max => {
+                    // Restore: front square plus the corner of the one behind it.
+                    p.rect_stroke(Rect::from_min_size(pos2(c.x - 5., c.y - 3.), vec2(7., 7.)), 0., ink, StrokeKind::Inside);
+                    p.line_segment([pos2(c.x - 3., c.y - 3.), pos2(c.x - 3., c.y - 5.)], ink);
+                    p.line_segment([pos2(c.x - 3., c.y - 5.), pos2(c.x + 5., c.y - 5.)], ink);
+                    p.line_segment([pos2(c.x + 5., c.y - 5.), pos2(c.x + 5., c.y + 3.)], ink);
+                    p.line_segment([pos2(c.x + 5., c.y + 3.), pos2(c.x + 2., c.y + 3.)], ink);
+                }
+                1 => {
+                    p.rect_stroke(Rect::from_center_size(c, vec2(10., 10.)), 0., ink, StrokeKind::Inside);
+                }
+                _ => {
+                    p.line_segment([pos2(c.x - 5., c.y - 5.), pos2(c.x + 5., c.y + 5.)], ink);
+                    p.line_segment([pos2(c.x + 5., c.y - 5.), pos2(c.x - 5., c.y + 5.)], ink);
+                }
+            }
+            if resp.on_hover_text(tip).clicked() {
+                ctx.send_viewport_cmd(match i {
+                    0 => ViewportCommand::Minimized(true),
+                    1 => ViewportCommand::Maximized(!max),
+                    _ => ViewportCommand::Close,
+                })
+            }
+        }
+    }
+    /// No Windows frame either, so draw a 1px border and resize from the edges. Called last so
+    /// the edges win hit-testing over page content (scrollbars, status bar) underneath them.
+    fn resize_edges(&mut self, ui: &mut Ui, ctx: &Context, w: f32, h: f32) {
+        if ctx.input(|i| i.viewport().maximized.unwrap_or(false)) {
+            return;
+        }
+        ui.painter().rect_stroke(rect(0., 0., w, h), 0., Stroke::new(1., LINE), StrokeKind::Inside);
+        let e = 5.;
+        for (zone, dir, cursor) in [
+            (rect(e, 0., w - 2. * e, e), ResizeDirection::North, CursorIcon::ResizeNorth),
+            (rect(e, h - e, w - 2. * e, e), ResizeDirection::South, CursorIcon::ResizeSouth),
+            (rect(0., e, e, h - 2. * e), ResizeDirection::West, CursorIcon::ResizeWest),
+            (rect(w - e, e, e, h - 2. * e), ResizeDirection::East, CursorIcon::ResizeEast),
+            (rect(0., 0., e, e), ResizeDirection::NorthWest, CursorIcon::ResizeNorthWest),
+            (rect(w - e, 0., e, e), ResizeDirection::NorthEast, CursorIcon::ResizeNorthEast),
+            (rect(0., h - e, e, e), ResizeDirection::SouthWest, CursorIcon::ResizeSouthWest),
+            (rect(w - e, h - e, e, e), ResizeDirection::SouthEast, CursorIcon::ResizeSouthEast),
+        ] {
+            let resp = ui.interact(zone, Id::unique(("bitburrow-edge", dir as u8)), Sense::drag()).on_hover_cursor(cursor);
+            if resp.drag_started_by(PointerButton::Primary) {
+                ctx.send_viewport_cmd(ViewportCommand::BeginResize(dir))
+            }
+        }
+    }
     pub(super) fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
         self.receive(&ctx);
@@ -145,77 +289,141 @@ impl Desktop {
         let w = ui.max_rect().width();
         let h = ui.max_rect().height();
         fill(ui, ui.max_rect(), BG);
-        fill(ui, rect(0., 0., w, 56.), NAVY);
-        let p = ui.painter();
-        let logo = pos2(34., 28.);
-        p.add(Shape::closed_line(
-            vec![
-                logo + vec2(-12., 0.),
-                logo - vec2(0., 12.),
-                logo + vec2(12., 0.),
-                logo + vec2(0., 12.),
-            ],
-            Stroke::new(4., Color32::from_rgb(117, 223, 197)),
-        ));
-        label(ui, 56., 27., "BitBurrow", 22., WHITE);
-        let locked = !self.dialog.is_empty();
-        if locked {
-            ui.disable()
+        // App bar: logo, nav, watcher chip and help, merged into one 40px strip.
+        fill(ui, rect(0., 0., w, 40.), WHITE);
+        line(ui, 0., 39., w);
+        diamond(ui, pos2(17., 20.), 8., Stroke::new(3., TEAL));
+        ui.painter()
+            .text(pos2(34., 20.), Align2::LEFT_CENTER, "BitBurrow", bold(14.), INK);
+        fill(ui, rect(114., 10., 1., 20.), LINE);
+        self.window_frame(ui, &ctx, w);
+        // Help and the watcher chip sit left of the three 46px caption buttons.
+        let hx = w - CAPS - 21.;
+        let help = ui.interact(
+            Rect::from_center_size(pos2(hx, 20.), vec2(26., 26.)),
+            Id::unique("bitburrow-help-button"),
+            Sense::click(),
+        );
+        ui.painter().circle(
+            pos2(hx, 20.),
+            12.5,
+            if help.hovered() || self.help {
+                Color32::from_rgb(233, 239, 243)
+            } else {
+                WHITE
+            },
+            Stroke::new(1., LINE),
+        );
+        middle(ui, hx, 20., "?", 13., if help.hovered() { INK } else { MUTED });
+        if help
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text("What is BitBurrow? (F1)")
+            .clicked()
+            && self.dialog.is_empty()
+        {
+            self.help = true
         }
-        for (name, x, on) in [
-            ("Dashboard", 186., !self.collect),
-            ("Collect files", 302., self.collect),
-        ] {
-            let r = rect(x, 0., 116., 56.);
-            let resp = ui.interact(r, Id::unique(name), Sense::click());
-            if on || resp.hovered() {
-                fill(ui, r, Color32::from_rgb(28, 61, 79))
+        if self.dialog.is_empty() && ctx.input(|i| i.key_pressed(Key::F1)) {
+            self.help = !self.help
+        }
+        let (chip, dot) = if self.watch.is_some() {
+            ("Watching sources", GREEN)
+        } else {
+            ("Not watching", Color32::from_rgb(160, 176, 188))
+        };
+        let tw = text_width(ui, chip, FontId::proportional(11.));
+        let c = rect(hx - 23. - tw - 26., 11., tw + 26., 18.);
+        ui.painter()
+            .rect(c, 9, BG, Stroke::new(1., LINE), StrokeKind::Inside);
+        ui.painter()
+            .circle_filled(pos2(c.left() + 10., c.center().y), 3., dot);
+        ui.painter().text(
+            pos2(c.left() + 18., c.center().y),
+            Align2::LEFT_CENTER,
+            chip,
+            FontId::proportional(11.),
+            MUTED,
+        );
+        let locked = !self.dialog.is_empty() || self.help;
+        // Scoped so the lock (disabled nav and page) doesn't reach the window edges drawn after.
+        ui.scope(|ui| {
+            if locked {
+                ui.disable()
             }
-            if on {
-                fill(ui, rect(x, 53., 116., 3.), Color32::from_rgb(117, 223, 197))
+            let mut x = 124.;
+            for (name, on, icon) in [
+                ("Dashboard", !self.collect, 0),
+                ("Collect files", self.collect, 1),
+            ] {
+                let (clicked, width) = ghost(ui, x, name, on, icon);
+                x += width + 4.;
+                if clicked {
+                    let collect = name == "Collect files";
+                    if self.builder.as_ref().is_some_and(|b| !b.selected.is_empty()) {
+                        // Ticked files would be lost: ask first, then go where the user clicked.
+                        self.nav_to = Some(collect);
+                        self.dialog = "Discard collection".into();
+                    } else {
+                        self.builder = None;
+                        self.collect = collect;
+                    }
+                }
             }
-            middle(
-                ui,
-                x + 58.,
-                28.,
-                name,
-                15.,
-                if on {
-                    WHITE
+            if self.builder.is_some() {
+                self.builder_ui(ui, w, h)
+            } else if self.collect {
+                self.workspace(ui, w, h)
+            } else {
+                self.dashboard(ui, w, h)
+            }
+            self.statusbar(ui, w, h);
+            self.undo_toast(ui, w, h);
+        });
+        self.resize_edges(ui, &ctx, w, h);
+        let can_drop = !locked && self.task.is_none() && self.builder.is_none();
+        let hovered = ctx.input(|i| i.raw.hovered_files.clone());
+        if can_drop && !hovered.is_empty() {
+            let r = rect(0., 40., w, h - 64.);
+            let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("bitburrow-drop")));
+            p.rect_filled(r, 0, Color32::from_rgba_unmultiplied(243, 246, 248, 230));
+            p.rect_stroke(
+                r.shrink(14.),
+                8,
+                Stroke::new(2., TEAL),
+                StrokeKind::Inside,
+            );
+            p.text(
+                r.center() - vec2(0., 12.),
+                Align2::CENTER_CENTER,
+                "Drop folders to add them as sources",
+                bold(18.),
+                INK,
+            );
+            let files = hovered
+                .iter()
+                .any(|f| f.path.as_ref().is_some_and(|p| !p.is_dir()));
+            let note = if files {
+                "Single files can't be added on their own. Drop the folder that holds them."
+            } else {
+                "BitBurrow scans them and watches for new files. Nothing is moved."
+            };
+            p.text(
+                r.center() + vec2(0., 16.),
+                Align2::CENTER_CENTER,
+                note,
+                FontId::proportional(13.),
+                if files {
+                    Color32::from_rgb(122, 78, 6)
                 } else {
-                    Color32::from_rgb(187, 212, 223)
+                    MUTED
                 },
             );
-            if resp.on_hover_cursor(CursorIcon::PointingHand).clicked() {
-                self.builder = None;
-                self.collect = name == "Collect files";
-            }
         }
-        ui.painter()
-            .circle_filled(pos2(w - 145., 28.), 4., Color32::from_rgb(117, 223, 197));
-        label(
-            ui,
-            w - 132.,
-            28.,
-            if self.watch.is_some() {
-                "Watching sources"
-            } else {
-                "Local processing"
-            },
-            13.,
-            Color32::from_rgb(202, 225, 230),
-        );
-        if self.builder.is_some() {
-            self.builder_ui(ui, w, h)
-        } else if self.collect {
-            self.workspace(ui, w, h)
-        } else {
-            self.dashboard(ui, w, h)
-        }
-        if !locked && self.task.is_none() && self.builder.is_none() {
+        if can_drop {
             let drops = ctx.input(|i| i.raw.dropped_files.clone());
             if !drops.is_empty() {
                 let mut any = false;
+                let mut ignored = false;
                 for d in drops {
                     let path = d.path();
                     if path.is_dir() {
@@ -225,6 +433,8 @@ impl Desktop {
                             list.push(path);
                             any = true
                         }
+                    } else {
+                        ignored = true
                     }
                 }
                 if any {
@@ -232,10 +442,267 @@ impl Desktop {
                     self.store();
                     self.scan(&ctx)
                 }
+                if ignored {
+                    self.status =
+                        "Single files can't be added on their own. Drop the folder that holds them."
+                            .into()
+                }
             }
         }
         self.apply_action(&ctx);
         self.dialog(&ctx);
+        self.help_modal(&ctx);
+    }
+    fn undo_toast(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        let ctx = ui.ctx().clone();
+        let now = ctx.input(|i| i.time);
+        if self.undo.as_ref().is_some_and(|u| now - u.at > 8.) {
+            self.undo = None
+        }
+        let Some(u) = &self.undo else { return };
+        ctx.request_repaint_after(std::time::Duration::from_millis(250));
+        let free = self.dialog.is_empty()
+            && !self.help
+            && ctx.memory(|m| m.focused().is_none());
+        if free && !ctx.input(|i| i.modifiers.shift) && ctx.input_mut(|i| i.consume_key(Modifiers::COMMAND, Key::Z)) {
+            self.undo_last(&ctx);
+            return;
+        }
+        let text = u.text.clone();
+        let tw = text_width(ui, &text, FontId::proportional(13.));
+        let width = 18. + tw + 18. + 40. + 12. + 44. + 14. + 18.;
+        let r = rect((w - width) * 0.5, h - 24. - 16. - 40., width, 40.);
+        let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("bitburrow-toast")));
+        p.rect_filled(r.translate(vec2(0., 3.)), 6, Color32::from_rgba_unmultiplied(17, 43, 59, 40));
+        p.rect_filled(r, 6, NAVY);
+        p.text(
+            pos2(r.left() + 18., r.center().y),
+            Align2::LEFT_CENTER,
+            &text,
+            FontId::proportional(13.),
+            WHITE,
+        );
+        let mint = Color32::from_rgb(117, 223, 197);
+        let ux = r.left() + 18. + tw + 18.;
+        let undo_r = rect(ux - 6., r.top() + 8., 52., 24.);
+        let undo = ui.interact(undo_r, Id::unique("bitburrow-undo"), Sense::click());
+        if undo.hovered() {
+            p.rect_filled(undo_r, 4, Color32::from_rgb(31, 62, 82));
+        }
+        p.text(pos2(ux, r.center().y), Align2::LEFT_CENTER, "Undo", bold(13.), mint);
+        p.text(
+            pos2(ux + 52., r.center().y),
+            Align2::LEFT_CENTER,
+            "Ctrl+Z",
+            FontId::proportional(11.),
+            Color32::from_rgb(169, 188, 200),
+        );
+        let close_r = rect(r.right() - 32., r.top() + 8., 24., 24.);
+        let close = ui.interact(close_r, Id::unique("bitburrow-undo-close"), Sense::click());
+        p.text(
+            close_r.center(),
+            Align2::CENTER_CENTER,
+            "✕",
+            FontId::proportional(12.),
+            if close.hovered() { WHITE } else { Color32::from_rgb(169, 188, 200) },
+        );
+        if undo
+            .on_hover_cursor(CursorIcon::PointingHand)
+            .on_hover_text("Undo the last change (Ctrl+Z)")
+            .clicked()
+        {
+            self.undo_last(&ctx)
+        } else if close.on_hover_cursor(CursorIcon::PointingHand).clicked() {
+            self.undo = None
+        }
+    }
+    fn help_modal(&mut self, ctx: &Context) {
+        if !self.help {
+            return;
+        }
+        let mint = Color32::from_rgb(117, 223, 197);
+        let modal = Modal::new(Id::unique("bitburrow-help"))
+            .frame(
+                Frame::new()
+                    .fill(WHITE)
+                    .stroke(Stroke::new(1., Color32::from_rgb(185, 201, 211))),
+            )
+            .backdrop_color(Color32::from_rgba_unmultiplied(17, 43, 59, 107))
+            .show(ctx, |ui| {
+                ui.set_width(620.);
+                ui.spacing_mut().item_spacing = vec2(0., 0.);
+                Frame::new()
+                    .inner_margin(Margin { left: 24, right: 18, top: 20, bottom: 6 })
+                    .show(ui, |ui| {
+                        ui.horizontal(|ui| {
+                            let (r, _) = ui.allocate_exact_size(vec2(40., 40.), Sense::hover());
+                            ui.painter().rect_filled(r, 6, NAVY);
+                            diamond(ui, r.center(), 8., Stroke::new(3., mint));
+                            ui.add_space(14.);
+                            ui.vertical(|ui| {
+                                ui.add_space(2.);
+                                ui.label(RichText::new("What is BitBurrow?").font(bold(18.)).color(INK));
+                                ui.add_space(4.);
+                                ui.label(
+                                    RichText::new(concat!(
+                                        "Version ",
+                                        env!("CARGO_PKG_VERSION"),
+                                        "  ·  runs entirely on this computer"
+                                    ))
+                                    .size(12.)
+                                    .color(MUTED),
+                                );
+                            });
+                            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
+                                if ui
+                                    .add(Button::new(RichText::new("✕").size(14.).color(MUTED)).frame(false))
+                                    .on_hover_text("Close (Esc)")
+                                    .clicked()
+                                {
+                                    ui.close()
+                                }
+                            });
+                        });
+                    });
+                Frame::new()
+                    .inner_margin(Margin { left: 24, right: 24, top: 10, bottom: 18 })
+                    .show(ui, |ui| {
+                        ui.add(
+                            Label::new(
+                                RichText::new(
+                                    "BitBurrow keeps safe copies of the files you care about. It finds them in the folders you choose, helps you sort them, and copies them to a backup drive or folder, checking every copy. Your originals are never moved or deleted.",
+                                )
+                                .size(14.)
+                                .color(INK),
+                            )
+                            .wrap(),
+                        );
+                        ui.add_space(18.);
+                        ui.label(RichText::new("HOW IT WORKS").font(bold(11.)).color(MUTED));
+                        ui.add_space(8.);
+                        ui.horizontal_top(|ui| {
+                            ui.spacing_mut().item_spacing.x = 10.;
+                            let steps = [
+                                ("Add sources", "Pick the folders that hold your files. BitBurrow scans them and watches for new files."),
+                                ("Collect", "Browse by type, tag files and group them into collections, so you decide what gets backed up."),
+                                ("Back up", "Copy to one or more backup locations. Each copy is verified, and the dashboard shows what's left."),
+                            ];
+                            for (i, (title, text)) in steps.iter().enumerate() {
+                                Frame::new()
+                                    .fill(Color32::from_rgb(246, 249, 251))
+                                    .stroke(Stroke::new(1., LINE))
+                                    .corner_radius(6)
+                                    .inner_margin(Margin::same(12))
+                                    .show(ui, |ui| {
+                                        ui.set_width(165.);
+                                        ui.set_min_height(92.);
+                                        ui.horizontal(|ui| {
+                                            let (r, _) = ui.allocate_exact_size(vec2(20., 20.), Sense::hover());
+                                            ui.painter().circle_filled(r.center(), 10., TEAL);
+                                            ui.painter().text(
+                                                r.center(),
+                                                Align2::CENTER_CENTER,
+                                                (i + 1).to_string(),
+                                                bold(11.),
+                                                WHITE,
+                                            );
+                                            ui.add_space(8.);
+                                            ui.label(RichText::new(*title).font(bold(13.)).color(INK));
+                                        });
+                                        ui.add_space(6.);
+                                        ui.add(Label::new(RichText::new(*text).size(12.).color(MUTED)).wrap());
+                                    });
+                            }
+                        });
+                        ui.add_space(18.);
+                        ui.label(RichText::new("WHAT BITBURROW PROMISES").font(bold(11.)).color(MUTED));
+                        ui.add_space(8.);
+                        let promises = [
+                            ("Originals stay put", "It only reads and copies. Nothing in your folders is moved, renamed or deleted."),
+                            ("Everything stays local", "No account, no cloud, no upload. The catalog lives on this computer."),
+                            ("Copies are checked", "A file only counts as backed up once its copy has been verified."),
+                            ("Explicit files stay apart", "Files you mark Explicit are kept out of collections and copied to a separate folder."),
+                        ];
+                        for row in promises.chunks(2) {
+                            ui.horizontal_top(|ui| {
+                                ui.spacing_mut().item_spacing.x = 20.;
+                                for (title, text) in row {
+                                    ui.allocate_ui_with_layout(vec2(276., 0.), Layout::left_to_right(Align::Min), |ui| {
+                                        ui.set_width(276.);
+                                        ui.label(RichText::new("✓").font(bold(13.)).color(GREEN));
+                                        ui.add_space(8.);
+                                        ui.vertical(|ui| {
+                                            ui.label(RichText::new(*title).font(bold(13.)).color(INK));
+                                            ui.add_space(3.);
+                                            ui.add(Label::new(RichText::new(*text).size(12.).color(MUTED)).wrap());
+                                        });
+                                    });
+                                }
+                            });
+                            ui.add_space(12.);
+                        }
+                    });
+                let foot = Frame::new()
+                    .fill(Color32::from_rgb(246, 249, 251))
+                    .inner_margin(Margin::symmetric(24, 12))
+                    .show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        ui.horizontal(|ui| {
+                            ui.label(RichText::new("Press F1 to open this again").size(12.).color(MUTED));
+                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                                if ui
+                                    .add(
+                                        Button::new(RichText::new("Got it (Esc)").size(13.).color(WHITE))
+                                            .fill(TEAL)
+                                            .min_size(vec2(110., 32.)),
+                                    )
+                                    .clicked()
+                                {
+                                    ui.close()
+                                }
+                            });
+                        });
+                    });
+                let t = foot.response.rect;
+                ui.painter().hline(t.x_range(), t.top(), Stroke::new(1., LINE));
+            });
+        if modal.should_close() {
+            self.help = false
+        }
+    }
+    fn statusbar(&self, ui: &Ui, w: f32, h: f32) {
+        let r = rect(0., h - 24., w, 24.);
+        fill(ui, r, WHITE);
+        line(ui, 0., h - 24., w);
+        let summary;
+        let message = if let Some(t) = &self.task {
+            match t.cmd.as_str() {
+                "load" => "Loading local catalog…",
+                "edit" => "Saving changes…",
+                "pick" => "Choose a folder in the Windows dialog…",
+                "thumb" => "Loading preview…",
+                "copy" => "Copying and verifying files…",
+                _ => "Scanning sources…",
+            }
+        } else if self.status.is_empty() {
+            summary = format!(
+                "Local catalog  ·  Originals remain in place  ·  {} backup location{}  ·  {} files",
+                self.profiles.len(),
+                if self.profiles.len() == 1 { "" } else { "s" },
+                num(self.files.len())
+            );
+            &summary
+        } else {
+            &self.status
+        };
+        text_clip(ui, rect(12., h - 24., w - 280., 24.), message, 11., MUTED);
+        ui.painter().text(
+            pos2(w - 12., h - 12.),
+            Align2::RIGHT_CENTER,
+            concat!("Local processing  ·  BitBurrow ", env!("CARGO_PKG_VERSION"), "  ·  x64"),
+            FontId::proportional(11.),
+            MUTED,
+        );
     }
     fn choose_profile(&mut self, ui: &mut Ui, r: Rect) {
         let mut menu = sub(ui, r, "profile");
@@ -260,16 +727,16 @@ impl Desktop {
         }
     }
     fn dashboard(&mut self, ui: &mut Ui, w: f32, h: f32) {
-        let x = ((w - 1190.) * 0.5).max(28.);
+        let x = 20.;
         let width = w - x * 2.;
         let a = (width - 18.) * 0.52;
         let b = width - a - 18.;
         let x2 = x + a + 18.;
-        label(ui, x, 96., "Backup dashboard", 29., INK);
+        label(ui, x, 80., "Backup dashboard", 29., INK);
         label(
             ui,
             x,
-            126.,
+            110.,
             format!(
                 "{} copied   ·   {} backup location{}",
                 size(self.profiles.iter().map(|p| p.stored).sum()),
@@ -279,24 +746,20 @@ impl Desktop {
             14.,
             MUTED,
         );
-        if button(
-            ui,
-            rect(w - x - 332., 86., 147., 38.),
-            "+  Add backup",
-            false,
-        ) && self.task.is_none()
-        {
+        let add = button_resp(ui, rect(w - x - 332., 70., 147., 38.), "+  Add backup", false)
+            .on_hover_text("Add a drive or folder that BitBurrow copies files to. Originals are never moved.");
+        if add.clicked() && self.task.is_none() {
             self.pick(ui.ctx(), "destination")
         }
         if button(
             ui,
-            rect(w - x - 174., 86., 174., 38.),
+            rect(w - x - 174., 70., 174., 38.),
             "+   Collect files",
             true,
         ) {
             self.collect = true
         }
-        let top = 154.;
+        let top = 138.;
         let cardh = (h * 0.395).clamp(265., 334.);
         panel(ui, rect(x, top, a, cardh));
         panel(ui, rect(x2, top, b, cardh));
@@ -345,7 +808,34 @@ impl Desktop {
             let ly = center.y - 45. + i as f32 * 64.;
             fill(ui, rect(lx, ly - 5., 11., 11.), *c);
             label(ui, lx + 19., ly, tag, 14., MUTED);
-            label(ui, lx + 19., ly + 25., num(*n), 24., INK)
+            label(ui, lx + 19., ly + 25., num(*n), 24., INK);
+            if i == 0 && *n > 0 {
+                let ready = profile
+                    .total
+                    .saturating_sub(profile.copied + profile.held + profile.private);
+                let nw = text_width(ui, &num(*n), font(24.));
+                let mut cx = lx + 19. + nw + 12.;
+                for (k, word, ink) in [
+                    (ready, "ready", TEAL),
+                    (profile.held, "to review", Color32::from_rgb(122, 78, 6)),
+                ] {
+                    if k == 0 {
+                        continue;
+                    }
+                    let t = format!("{} {word}", num(k));
+                    let tw = text_width(ui, &t, FontId::proportional(11.));
+                    let r = rect(cx, ly + 16., tw + 14., 18.);
+                    ui.painter().rect(r, 9, BG, Stroke::new(1., LINE), StrokeKind::Inside);
+                    ui.painter().text(
+                        r.center(),
+                        Align2::CENTER_CENTER,
+                        t,
+                        FontId::proportional(11.),
+                        ink,
+                    );
+                    cx += r.width() + 6.;
+                }
+            }
         }
         let bot = top + cardh;
         line(ui, x + 20., bot - 45., a - 40.);
@@ -386,6 +876,9 @@ impl Desktop {
             "storage",
         );
         let mut change = None;
+        let mut menu_action: Option<(usize, &str)> = None;
+        let busy = self.task.is_some();
+        let several = self.profiles.len() > 1;
         ScrollArea::vertical().show(&mut bars, |ui| {
             for (i, p) in self.profiles.iter().enumerate() {
                 let (r, resp) =
@@ -398,11 +891,57 @@ impl Desktop {
                 }
                 text_clip(
                     ui,
-                    rect(r.left() + 12., r.top(), r.width() - 180., 28.),
+                    rect(r.left() + 12., r.top(), r.width() - 210., 28.),
                     &p.name,
                     14.,
                     INK,
                 );
+                let nw = text_width(ui, &p.name, FontId::proportional(14.)).min(r.width() - 210.);
+                let more = ui.interact(
+                    rect(r.left() + 12. + nw + 6., r.top() + 4., 22., 20.),
+                    Id::unique(("bitburrow-location-menu", i)),
+                    Sense::click(),
+                );
+                if more.hovered() {
+                    ui.painter().rect_filled(more.rect, 3, Color32::from_rgb(220, 232, 239));
+                }
+                for k in [-5., 0., 5.] {
+                    ui.painter()
+                        .circle_filled(more.rect.center() + vec2(k, 0.), 1.6, MUTED);
+                }
+                Popup::menu(&more.on_hover_text("Location options")).show(|ui| {
+                    ui.label(
+                        RichText::new(format!("{}  ·  {}", p.name, p.root))
+                            .size(11.)
+                            .color(MUTED),
+                    );
+                    ui.separator();
+                    if ui.add_enabled(!busy, Button::new("Rename…")).clicked() {
+                        menu_action = Some((i, "Rename location"));
+                    }
+                    if ui.button("Show in Explorer").clicked() {
+                        menu_action = Some((i, "Explorer"));
+                    }
+                    ui.separator();
+                    let remove = ui
+                        .add_enabled(
+                            several && !busy,
+                            Button::new(RichText::new("Remove location…").color(RED)),
+                        )
+                        .on_disabled_hover_text(if busy {
+                            "Wait for the current task to finish"
+                        } else {
+                            "You need at least one backup location"
+                        });
+                    if remove.clicked() {
+                        menu_action = Some((i, "Remove location"));
+                    }
+                    ui.label(
+                        RichText::new("Removing never deletes copied files")
+                            .size(11.)
+                            .color(MUTED),
+                    );
+                });
                 ui.painter().text(
                     r.right_top() + vec2(-10., 14.),
                     Align2::RIGHT_CENTER,
@@ -421,6 +960,25 @@ impl Desktop {
                 }
             }
         });
+        if let Some((i, what)) = menu_action {
+            change = None;
+            match what {
+                "Explorer" => {
+                    let _ = std::process::Command::new("explorer")
+                        .arg(&self.profiles[i].root)
+                        .spawn();
+                }
+                "Rename location" => {
+                    self.target = i;
+                    self.value = self.profiles[i].name.clone();
+                    self.dialog = what.into();
+                }
+                _ => {
+                    self.target = i;
+                    self.dialog = what.into();
+                }
+            }
+        }
         if let Some(i) = change
             && self.task.is_none()
         {
@@ -456,10 +1014,26 @@ impl Desktop {
         let ready = profile
             .total
             .saturating_sub(profile.copied + profile.held + profile.private);
+        let ready_note = {
+            let bytes = ready_bytes(&self.files);
+            // While the catalog loads the file list is empty, so a byte sum would read 0 B.
+            if self.task.as_ref().is_some_and(|t| t.cmd == "load") {
+                "Loading the catalog…".to_string()
+            } else if profile.held > 0 {
+                format!(
+                    "{}  ·  {} {} wait for review first",
+                    size(bytes),
+                    num(profile.held),
+                    if profile.held == 1 { "file" } else { "files" }
+                )
+            } else {
+                format!("{}  ·  copies are verified, originals stay in place", size(bytes))
+            }
+        };
         if ready > 0 {
             actions.push((
                 format!("{} files ready to copy", num(ready)),
-                "Verify copies while keeping all originals in place.",
+                ready_note.as_str(),
                 "Back up ready files",
                 "Backup",
             ))
@@ -525,49 +1099,24 @@ impl Desktop {
                 }
             }
         });
-        self.footer(ui, w, h)
-    }
-    fn footer(&self, ui: &Ui, w: f32, h: f32) {
-        let message = if let Some(t) = &self.task {
-            match t.cmd.as_str() {
-                "load" => "Loading local catalog…",
-                "edit" => "Saving changes…",
-                "pick" => "Choose a folder in the Windows dialog…",
-                "thumb" => "Loading preview…",
-                _ => "Operation in progress · Collect files",
-            }
-        } else if self.status.is_empty() {
-            "Local catalog    /    Originals remain in place"
-        } else {
-            &self.status
-        };
-        text_clip(ui, rect(24., h - 37., w - 305., 34.), message, 13., MUTED);
-        label(
-            ui,
-            w - 255.,
-            h - 20.,
-            concat!("BitBurrow  ", env!("CARGO_PKG_VERSION"), "   ·   x64"),
-            13.,
-            MUTED,
-        )
     }
 
     fn workspace(&mut self, ui: &mut Ui, w: f32, h: f32) {
         let ctx = ui.ctx().clone();
         let idle = self.task.is_none();
-        label(ui, 21., 93., "Collect files", 24., INK);
-        self.choose_profile(ui, rect(161., 77., 183., 37.));
+        label(ui, 21., 77., "Collect files", 24., INK);
+        self.choose_profile(ui, rect(161., 61., 183., 37.));
         let right = w - 20.;
         text_clip(
             ui,
-            rect(359., 74., w - 684., 38.),
+            rect(359., 58., w - 684., 38.),
             &self.profile().root,
             14.,
             MUTED,
         );
         if button(
             ui,
-            rect(right - 280., 75., 134., 37.),
+            rect(right - 280., 59., 134., 37.),
             &format!("Sources ({})", self.profile().sources.len()),
             false,
         ) {
@@ -575,16 +1124,81 @@ impl Desktop {
         }
         if button(
             ui,
-            rect(right - 137., 75., 137., 37.),
+            rect(right - 137., 59., 137., 37.),
             "+  Open folder…",
             false,
         ) && idle
         {
             self.pick(&ctx, "source")
         }
-        let mut top = 128.;
+        let mut top = 112.;
+        let busy_note = self.task.as_ref().map(|t| {
+            if t.cmd == "copy" {
+                format!(
+                    "Disabled while {} is being copied. Wait for it to finish, or cancel it below.",
+                    self.profile().name
+                )
+            } else {
+                "Disabled while BitBurrow is working. Wait for it to finish, or cancel it below.".to_owned()
+            }
+        });
+        if self.scan_errors > 0 {
+            let r = rect(20., top, w - 40., 40.);
+            ui.painter().rect(
+                r,
+                6,
+                Color32::from_rgb(253, 240, 243),
+                Stroke::new(1., Color32::from_rgb(232, 170, 186)),
+                StrokeKind::Inside,
+            );
+            label(
+                ui,
+                36.,
+                top + 20.,
+                format!(
+                    "{} {} could not be read during the last scan. They were skipped; nothing was changed.",
+                    num(self.scan_errors as usize),
+                    if self.scan_errors == 1 { "file" } else { "files" }
+                ),
+                13.,
+                RED,
+            );
+            if button(ui, rect(right - 112., top + 6., 70., 28.), "Retry", false) && idle {
+                self.scan(&ctx)
+            }
+            if button(ui, rect(right - 36., top + 6., 28., 28.), "✕", false) {
+                self.scan_errors = 0
+            }
+            top += 48.;
+        }
+        if self.review_banner {
+            let r = rect(20., top, w - 40., 40.);
+            ui.painter().rect(
+                r,
+                6,
+                Color32::from_rgb(253, 246, 232),
+                Stroke::new(1., Color32::from_rgb(232, 201, 140)),
+                StrokeKind::Inside,
+            );
+            label(
+                ui,
+                36.,
+                top + 20.,
+                "New files arrived in a watched source. They wait in Review until you sort them.",
+                13.,
+                Color32::from_rgb(122, 78, 6),
+            );
+            if button(ui, rect(right - 178., top + 6., 100., 28.), "Review now", true) {
+                self.review_banner = false;
+                self.set_view(View::Folders, "Review")
+            }
+            if button(ui, rect(right - 72., top + 6., 64., 28.), "Later", false) {
+                self.review_banner = false
+            }
+            top += 48.;
+        }
         if self.locations {
-            let mut remove = None;
+            let mut remove: Option<String> = None;
             let mut sources = sub(ui, rect(21., top, w - 42., 82.), "sources");
             ScrollArea::vertical().show(&mut sources, |ui| {
                 if self.profile().sources.is_empty() {
@@ -592,22 +1206,26 @@ impl Desktop {
                         "No additional sources. Scan only will scan the backup location itself.",
                     );
                 }
-                for (i, p) in self.profile().sources.iter().enumerate() {
+                for p in self.profile().sources.iter() {
                     ui.horizontal(|ui| {
-                        if ui.small_button("Remove").clicked() {
-                            remove = Some(i)
+                        if ui
+                            .add_enabled(idle, Button::new("Remove").small())
+                            .on_disabled_hover_text(busy_note.clone().unwrap_or_default())
+                            .on_hover_text("Stop watching this folder. Nothing is deleted.")
+                            .clicked()
+                        {
+                            remove = Some(p.clone())
                         }
                         ui.label(p);
                     });
                 }
                 ui.label("Drop one or more folders onto this window to add and scan them.");
             });
-            if let Some(i) = remove
+            if let Some(path) = remove
                 && idle
             {
-                self.profiles[self.idx].sources.remove(i);
-                self.store();
-                self.scan(&ctx)
+                self.value = path;
+                self.dialog = "Remove source".into();
             }
             top += 90.;
         }
@@ -644,16 +1262,8 @@ impl Desktop {
             MUTED,
         );
         bar(ui, rect(332., top + 52., w - 650., 7.), percent, 0.);
-        if button(
-            ui,
-            rect(right - 270., top + 24., 97., 38.),
-            "Scan only",
-            false,
-        ) && idle
-        {
-            self.scan(&ctx)
-        }
-        if button(
+        let mut scan = button_resp(ui, rect(right - 270., top + 24., 97., 38.), "Scan only", false);
+        let mut start = button_resp(
             ui,
             rect(right - 162., top + 24., 143., 38.),
             if self.view == View::Explicit {
@@ -662,8 +1272,15 @@ impl Desktop {
                 "Start backup"
             },
             true,
-        ) && idle
-        {
+        );
+        if let Some(note) = &busy_note {
+            scan = scan.on_hover_text(note);
+            start = start.on_hover_text(note);
+        }
+        if scan.clicked() && idle {
+            self.scan(&ctx)
+        }
+        if start.clicked() && idle {
             self.copy_dialog(&ctx, false, false)
         }
         if busy && let Some(t) = self.task.as_mut() {
@@ -774,18 +1391,78 @@ impl Desktop {
             }
         }
         let count: usize = self.tree.kids.values().map(|x| x.ids.len()).sum();
-        let t = if self.selected.len() > 1 {
-            format!("{} selected", num(self.selected.len()))
+        if self.selected.len() > 1 {
+            // Navy selection bar: what the selection can do, right where it is.
+            let n = self.selected.len();
+            let r = rect(right - 125. - 372., top + 8., 362., 33.);
+            ui.painter().rect_filled(r, 6, NAVY);
+            label(
+                ui,
+                r.left() + 14.,
+                r.center().y,
+                format!("{} selected", num(n)),
+                13.,
+                WHITE,
+            );
+            let mut bx = r.left() + 118.;
+            for (caption, act, width) in [
+                ("Back up", "Backup", 74.),
+                ("Copy to…", "Copy to", 82.),
+            ] {
+                let b = ui.interact(
+                    rect(bx, r.top() + 5., width, 23.),
+                    Id::unique(("bitburrow-selbar", act)),
+                    Sense::click(),
+                );
+                let b = match &busy_note {
+                    Some(note) => b.on_hover_text(note),
+                    None => b.on_hover_cursor(CursorIcon::PointingHand),
+                };
+                ui.painter().rect(
+                    b.rect,
+                    4,
+                    if b.hovered() { Color32::from_rgb(40, 72, 92) } else { NAVY },
+                    Stroke::new(1., Color32::from_rgb(70, 102, 122)),
+                    StrokeKind::Inside,
+                );
+                middle(
+                    ui,
+                    b.rect.center().x,
+                    b.rect.center().y,
+                    caption,
+                    12.,
+                    if idle { WHITE } else { Color32::from_rgb(140, 160, 175) },
+                );
+                if b.clicked() && idle {
+                    self.action = act.into()
+                }
+                bx += width + 8.;
+            }
+            let x = ui.interact(
+                rect(r.right() - 30., r.top() + 5., 23., 23.),
+                Id::unique("bitburrow-selbar-clear"),
+                Sense::click(),
+            );
+            middle(
+                ui,
+                x.rect.center().x,
+                x.rect.center().y,
+                "✕",
+                12.,
+                Color32::from_rgb(117, 223, 197),
+            );
+            if x.on_hover_text("Clear selection").clicked() {
+                self.selected.clear()
+            }
         } else {
-            format!("{} files", num(count))
-        };
-        ui.painter().text(
-            pos2(right - 125., top + 25.),
-            Align2::RIGHT_CENTER,
-            t,
-            FontId::proportional(14.),
-            MUTED,
-        );
+            ui.painter().text(
+                pos2(right - 125., top + 25.),
+                Align2::RIGHT_CENTER,
+                format!("{} files", num(count)),
+                FontId::proportional(14.),
+                MUTED,
+            );
+        }
         if button(
             ui,
             rect(right - 110., top + 9., 110., 31.),
@@ -912,7 +1589,6 @@ impl Desktop {
         if self.preview {
             self.details(ui, rect(right - side, top, side, body.height()))
         }
-        self.footer(ui, w, h)
     }
     fn file_table(&mut self, ui: &mut Ui, r: Rect) {
         panel(ui, r);
@@ -1158,19 +1834,46 @@ impl Desktop {
                                 }
                             }
                         } else {
-                            if ui.button("Backup").clicked() {
+                            let n = self.selected.len().max(1);
+                            let files_word = if n == 1 { "file" } else { "files" };
+                            ui.label(
+                                RichText::new(format!("{} {} SELECTED", num(n), files_word.to_uppercase()))
+                                    .size(10.)
+                                    .strong()
+                                    .color(MUTED),
+                            );
+                            if ui.button(format!("Back up {} {files_word}", num(n))).clicked() {
                                 self.action = "Backup".into();
                                 ui.close()
                             }
+                            if ui.button(format!("Copy {} {files_word} to…", num(n))).clicked() {
+                                self.action = "Copy to".into();
+                                ui.close()
+                            }
+                            ui.separator();
                             if self.view != View::Explicit {
+                                // ✓ = every selected file has it, "– k of N" = some do.
+                                let state = |has: &dyn Fn(&FileItem) -> bool| {
+                                    let k = self.selected.iter().filter(|&&i| has(&self.files[i])).count();
+                                    if k == 0 {
+                                        String::new()
+                                    } else if k == self.selected.len() {
+                                        "✓  ".to_owned()
+                                    } else {
+                                        format!("–  {k} of {}  ·  ", self.selected.len())
+                                    }
+                                };
                                 ui.menu_button("Tag", |ui| {
-                                    for tag in ["Favorites", "Personal", "Work", "Travel"] {
-                                        if ui.button(tag).clicked() {
+                                    let tags = tag_choices(&self.files);
+                                    for tag in &tags {
+                                        let mark = state(&|f: &FileItem| f.tags.split(", ").any(|t| t == tag));
+                                        if ui.button(format!("{mark}{tag}")).clicked() {
                                             self.action = format!("tag:{tag}");
                                             ui.close()
                                         }
                                     }
-                                    if ui.button("New tag…").clicked() {
+                                    ui.separator();
+                                    if ui.button("+ New tag…").clicked() {
                                         self.action = "New tag".into();
                                         ui.close()
                                     }
@@ -1178,6 +1881,11 @@ impl Desktop {
                                         self.action = "clear-tags".into();
                                         ui.close()
                                     }
+                                    ui.label(
+                                        RichText::new("Your own tags · click a ticked one to remove it")
+                                            .size(11.)
+                                            .color(MUTED),
+                                    );
                                 });
                                 ui.menu_button("Reason", |ui| {
                                     for name in [
@@ -1201,7 +1909,10 @@ impl Desktop {
                                 if !self.folders.is_empty() {
                                     ui.menu_button("Collections", |ui| {
                                         for name in &self.folders {
-                                            if ui.button(name).clicked() {
+                                            let mark = state(&|f: &FileItem| {
+                                                f.collections.iter().any(|x| x == name)
+                                            });
+                                            if ui.button(format!("{mark}{name}")).clicked() {
                                                 self.action = format!("include:{name}");
                                                 ui.close()
                                             }
@@ -1215,10 +1926,6 @@ impl Desktop {
                                     self.action = "Rename".into();
                                     ui.close()
                                 }
-                            }
-                            if ui.button("Copy to…").clicked() {
-                                self.action = "Copy to".into();
-                                ui.close()
                             }
                             ui.separator();
                             let name = if self.view == View::Explicit {
@@ -1450,28 +2157,32 @@ impl Desktop {
     }
     fn builder_ui(&mut self, ui: &mut Ui, w: f32, h: f32) {
         let mut b = self.builder.take().unwrap();
-        label(ui, 24., 92., "New collection", 26., INK);
+        label(ui, 24., 76., "New collection", 26., INK);
         label(
             ui,
             24.,
-            121.,
+            105.,
             "Choose whole folders or individual files. Selections stay checked when you switch sources.",
             14.,
             MUTED,
         );
-        if button(ui, rect(w - 124., 78., 100., 36.), "Cancel", false) {
-            return;
+        if button(ui, rect(w - 124., 62., 100., 36.), "Cancel", false) {
+            if b.selected.is_empty() {
+                return;
+            }
+            // Ticked files would be lost: ask first. The dialog clears the builder.
+            self.dialog = "Discard collection".into();
         }
         let split = w * 0.39;
-        label(ui, 24., 154., "Collection name", 14., INK);
+        label(ui, 24., 138., "Collection name", 14., INK);
         ui.put(
-            rect(24., 169., split - 39., 33.),
+            rect(24., 153., split - 39., 33.),
             TextEdit::singleline(&mut b.name)
                 .hint_text("Personal / Road trips")
                 .desired_width(split - 46.),
         );
-        label(ui, split, 154., "Choose from", 14., INK);
-        let mut sel = sub(ui, rect(split, 169., w - split - 24., 36.), "from");
+        label(ui, split, 138., "Choose from", 14., INK);
+        let mut sel = sub(ui, rect(split, 153., w - split - 24., 36.), "from");
         let mut change = None;
         ComboBox::from_id_salt("from")
             .width(w - split - 30.)
@@ -1486,8 +2197,15 @@ impl Desktop {
         if let Some(c) = change {
             b.browse(&self.files, &c)
         }
-        let a = rect(24., 218., split - 39., h - 349.);
-        let right = rect(split, 218., w - split - 24., h - 349.);
+        let checked_name = collection_name(&b.name, &self.choices);
+        // Say what's wrong only once the user has typed something.
+        if let Err(why) = &checked_name
+            && !b.name.trim().is_empty()
+        {
+            label(ui, 24., 194., why.as_str(), 12., RED);
+        }
+        let a = rect(24., 208., split - 39., h - 339.);
+        let right = rect(split, 208., w - split - 24., h - 339.);
         for (r, title) in [(a, "Folders"), (right, "Files")] {
             panel(ui, r);
             label(ui, r.left() + 12., r.top() + 24., title, 17., INK);
@@ -1643,27 +2361,42 @@ impl Desktop {
         if button(ui, rect(w - 287., h - 114., 81., 36.), "Clear", false) {
             b.selected.clear()
         }
-        if button(
-            ui,
-            rect(w - 190., h - 114., 166., 36.),
-            "Create collection",
-            true,
-        ) {
-            let name = b
-                .name
-                .replace('/', "\\")
-                .split('\\')
-                .map(str::trim)
-                .collect::<Vec<_>>()
-                .join("\\");
-            if !name.split('\\').all(valid)
-                || ["default", "content", "timeline", "explicit"]
-                    .contains(&name.split('\\').next().unwrap().to_lowercase().as_str())
-                || self.choices.iter().any(|c| c.eq_ignore_ascii_case(&name))
+        let blocker = match &checked_name {
+            Err(why) => Some(why.clone()),
+            Ok(_) if b.selected.is_empty() => Some("Tick at least one file or folder".to_owned()),
+            Ok(_) => None,
+        };
+        let create_rect = rect(w - 190., h - 114., 166., 36.);
+        let create = if blocker.is_none() && self.task.is_none() {
+            button_resp(ui, create_rect, "Create collection", true)
+        } else {
+            // Drawn by hand: a faded teal block reads as "not yet", without egui's dimming artefacts.
+            fill(ui, create_rect, Color32::from_rgb(160, 205, 198));
+            middle(
+                ui,
+                create_rect.center().x,
+                create_rect.center().y,
+                "Create collection",
+                14.,
+                WHITE,
+            );
+            ui.interact(create_rect, Id::unique("bitburrow-create-off"), Sense::hover())
+        };
+        if let Some(why) = &blocker {
+            ui.painter().text(
+                pos2(w - 24., h - 68.),
+                Align2::RIGHT_CENTER,
+                why,
+                FontId::proportional(12.),
+                MUTED,
+            );
+        }
+        if create.clicked()
+            && let Ok(name) = checked_name
+            && blocker.is_none()
+            && self.task.is_none()
+        {
             {
-                self.status =
-                    "Choose a unique collection name outside the reserved collections.".into();
-            } else {
                 let mut files = vec![];
                 for (&i, relative) in &b.selected {
                     let mut f = self.files[i].clone();
@@ -1680,6 +2413,5 @@ impl Desktop {
             }
         }
         self.builder = Some(b);
-        self.footer(ui, w, h)
     }
 }

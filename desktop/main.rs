@@ -54,6 +54,25 @@ struct Desktop {
     action: String,
     locations: bool,
     preview_width: f32,
+    /// The "What is BitBurrow?" help modal (F1).
+    help: bool,
+    /// The watcher found files that need review; shown as a banner instead of stealing focus.
+    review_banner: bool,
+    /// Files the last scan couldn't read (engine "errors" count).
+    scan_errors: u64,
+    /// Last undoable catalog edit: toast text, the files as they were before, when it happened.
+    undo: Option<Undo>,
+    /// Profile index a location dialog (rename/remove) acts on.
+    target: usize,
+    /// Dialog shown on the previous frame; Enter is ignored on the frame a dialog opens.
+    shown: String,
+    /// Nav target held while "Discard collection" asks (true = Collect files).
+    nav_to: Option<bool>,
+}
+struct Undo {
+    text: String,
+    files: Vec<FileItem>,
+    at: f64,
 }
 impl Desktop {
     fn new() -> Self {
@@ -83,6 +102,9 @@ impl Desktop {
         self.watch = None;
         self.dirty = false;
         self.open_review = false;
+        self.review_banner = false;
+        self.scan_errors = 0;
+        self.undo = None;
         self.files.clear();
         self.folders.clear();
         self.choices = choices(&[], &[]);
@@ -185,10 +207,9 @@ impl Desktop {
             return;
         }
         if self.open_review {
+            // Tell the user in the window rather than jumping views or stealing focus.
             self.open_review = false;
-            self.set_view(View::Folders, "Review");
-            ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
-            ctx.send_viewport_cmd(ViewportCommand::Focus);
+            self.review_banner = true;
         }
         if self.dirty {
             self.scan(ctx)
@@ -270,6 +291,9 @@ impl Desktop {
         if !t.error.is_empty() {
             self.status = t.error;
             self.picked.clear();
+            if t.cmd == "edit" {
+                self.undo = None;
+            }
             if t.cmd == "copy" {
                 let message = self.status.clone();
                 self.load(ctx);
@@ -309,9 +333,16 @@ impl Desktop {
             }
             return;
         }
+        if t.cmd != "edit" {
+            // A scan, copy or load replaces the catalog, so an older snapshot must not overwrite it.
+            self.undo = None;
+        }
         let prior = self.current.as_ref().map(|r| r.key.clone());
         let skipped = t.progress["skips"].as_u64().unwrap_or(0);
         let errors = t.progress["errors"].as_u64().unwrap_or(0);
+        if matches!(t.cmd.as_str(), "scan" | "standalone") {
+            self.scan_errors = errors;
+        }
         self.files = t.result;
         self.folders = t.folders;
         self.choices = choices(&self.files, &self.folders);
@@ -365,6 +396,8 @@ impl Desktop {
         };
     }
     fn edit(&mut self, ctx: &Context, items: Vec<FileItem>, folders: Vec<String>) {
+        // A newer edit makes the older snapshot stale; callers that are undoable set a fresh one after this.
+        self.undo = None;
         self.launch(ctx, json!({"cmd":"edit","files":items,"folders":folders}))
     }
     fn copy_dialog(&mut self, ctx: &Context, only: bool, export: bool) {
@@ -443,12 +476,23 @@ impl Desktop {
                 self.dialog = action;
             }
             _ => {
+                let before = files.clone();
+                let n = files.len();
+                let plural = if n == 1 { "" } else { "s" };
+                let text;
+                let mut undoable = true;
                 if action == "clear-tags" {
+                    text = format!("Cleared tags on {n} file{plural}");
                     for f in &mut files {
                         f.tags.clear()
                     }
                 } else if let Some(tag) = action.strip_prefix("tag:") {
                     let remove = files.iter().all(|f| f.tags.split(", ").any(|s| s == tag));
+                    text = if remove {
+                        format!("Removed tag “{tag}” from {n} file{plural}")
+                    } else {
+                        format!("Tagged {n} file{plural} “{tag}”")
+                    };
                     for f in &mut files {
                         let mut tags: BTreeSet<String> = f
                             .tags
@@ -464,6 +508,9 @@ impl Desktop {
                         f.tags = tags.into_iter().collect::<Vec<_>>().join(", ");
                     }
                 } else if let Some(reason) = action.strip_prefix("reason:") {
+                    // Flagging as explicit isolates the files in the engine; like Mark as Explicit, it is not undoable.
+                    undoable = reason != "Possible explicit";
+                    text = format!("Flagged {n} file{plural} as {reason}");
                     for f in &mut files {
                         f.reason = reason.into();
                         f.placement.clear();
@@ -475,6 +522,7 @@ impl Desktop {
                         .into()
                     }
                 } else if let Some(path) = action.strip_prefix("drop:") {
+                    text = format!("Moved {n} file{plural} to {}", leaf(path));
                     for f in &mut files {
                         if f.held() || f.private() {
                             return;
@@ -489,72 +537,440 @@ impl Desktop {
                         }
                     }
                 } else if let Some(name) = action.strip_prefix("include:") {
+                    // Same rule as tags: ticked for all → remove from all, otherwise add the rest.
+                    let remove = files.iter().all(|f| f.collections.iter().any(|x| x == name));
+                    text = if remove {
+                        format!("Removed {n} file{plural} from {name}")
+                    } else {
+                        format!("Added {n} file{plural} to {name}")
+                    };
                     for f in &mut files {
-                        if f.collections.iter().any(|x| x == name) {
+                        let has = f.collections.iter().any(|x| x == name);
+                        if remove {
                             f.collections.retain(|x| x != name)
-                        } else {
+                        } else if !has {
                             f.collections.push(name.into())
                         }
                     }
                 } else {
                     return;
                 }
-                self.edit(ctx, files, vec![])
+                if files.is_empty() {
+                    return;
+                }
+                self.edit(ctx, files, vec![]);
+                if undoable {
+                    self.undo = Some(Undo {
+                        text,
+                        files: before,
+                        at: ctx.input(|i| i.time),
+                    });
+                }
             }
         }
+    }
+    /// Reverts the last catalog edit (toast "Undo" button or Ctrl+Z).
+    pub(crate) fn undo_last(&mut self, ctx: &Context) {
+        if self.task.is_some() {
+            return;
+        }
+        if let Some(u) = self.undo.take() {
+            self.edit(ctx, u.files, vec![]);
+        }
+    }
+    /// Number of catalog files that come from `source` (the folder itself or anything below it).
+    pub(crate) fn files_in(&self, source: &str) -> usize {
+        let s = source.trim_end_matches('\\').to_lowercase();
+        self.files
+            .iter()
+            .filter(|f| {
+                let p = f.path.to_lowercase();
+                p == s || p.starts_with(&format!("{s}\\"))
+            })
+            .count()
     }
     fn dialog(&mut self, ctx: &Context) {
         let title = self.dialog.clone();
         if title.is_empty() {
             return;
         }
-        let mut done = false;
-        Window::new(title.clone()).id(Id::unique("prompt")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER,Vec2::ZERO).default_width(430.).show(ctx,|ui|{
- ui.set_min_width(360.);
- let mut ok=true;
- let mut yes="Save";
- match title.as_str(){
- "Back up"|"Copy to"=>{
- yes="Copy and verify";
- ui.heading(format!("{} files",num(self.output.len())));
- ui.label(if self.picked.is_empty(){format!("{}  /  .bitburrow / Backup",self.profile().root)}else{self.picked.clone()});
- for &i in self.output.iter().take(4){let f=&self.files[i];ui.label(format!("{}  /  {}",f.output(self.view,&self.filter),if f.private(){"Protected file"}else{f.name()}));}
- ui.separator();ui.label("Originals stay in place. Conflicting files are never overwritten.");
- if !self.search.is_empty(){ui.label("The search only filters the display. Check the file count above.");}
- let dest=if self.picked.is_empty(){&self.profile().root}else{&self.picked};
- if self.output.iter().any(|&i|self.files[i].path.get(..2).is_some_and(|drive|dest.get(..2).is_some_and(|d|d.eq_ignore_ascii_case(drive)))){
- ui.colored_label(RED,"Same drive for some originals and copies. Drive failure could lose both.");}
- },
- "Standalone"|"Remove Standalone"=>{ui.label(&self.value);ui.label("Change the .burrowstandalone marker and rescan this folder as a unit or restore individual scanning.");yes="Apply and scan"},
- "Mark as Explicit"=>{ui.label("Remove the selection from all ordinary views and collections? Existing physical copies are not moved.");yes="Isolate"},
- "Unmark as Explicit"=>{ui.label("Return these files to Review? Their original names will become visible. Previews will remain hidden.");yes="Move to Review"},
- _=>{
- ui.label(if title=="Rename"{"Virtual alias for exported copies. The original keeps its name."}else{"Name"});
- ui.text_edit_singleline(&mut self.value);ok=valid(&self.value);
- }
- }
- ui.add_space(12.);
- ui.horizontal(|ui|{
- if ui.button("Cancel").clicked(){done=true;self.picked.clear()}
- if ui.add_enabled(ok,Button::new(RichText::new(yes).color(WHITE)).fill(TEAL)).clicked(){
- done=true;let mut files=self.selection();
- match title.as_str(){
- "Back up"|"Copy to"=>self.submit_copy(ctx),
- "Standalone"|"Remove Standalone"=>self.launch(ctx,json!({"cmd":"standalone","path":self.value,"enable":title=="Standalone"})),
- "Create subfolder"=>{if let Some(n)=&self.current{let path=format!("{}\\{}",n.key,self.value);self.fold.insert(n.key.clone(),true);self.edit(ctx,vec![],vec![path])}},
- _=>{for f in &mut files{match title.as_str(){
- "Rename"=>f.alias=if self.value==leaf(&f.path){String::new()}else{self.value.clone()},
- "New tag"=>{if !f.tags.is_empty(){f.tags.push_str(", ")}f.tags.push_str(&self.value)},
- "Mark as Explicit"=>{f.category="Explicit".into();f.reason="Explicit".into()},
- "Unmark as Explicit"=>{f.category="Review".into();f.reason="Manual review".into()},
- _=>{}
- }}self.edit(ctx,files,vec![])}
- }
- }
- });
- });
-        if done {
+        let idle = self.task.is_none();
+        let n = self.selected.len();
+        let word = |n: usize| if n == 1 { "file" } else { "files" };
+        let profile = self.profile().name.clone();
+        // (heading, confirm label, destructive)
+        let (heading, yes, danger) = match title.as_str() {
+            "Back up" => (
+                format!("Back up {} {} to {profile}", num(self.output.len()), word(self.output.len())),
+                format!("Back up {} {} (Enter)", num(self.output.len()), word(self.output.len())),
+                false,
+            ),
+            "Copy to" => (
+                format!("Copy {} {} to {}", num(self.output.len()), word(self.output.len()), leaf(&self.picked)),
+                format!("Copy {} {} (Enter)", num(self.output.len()), word(self.output.len())),
+                false,
+            ),
+            "Standalone" => ("Treat this folder as one item?".into(), "Apply and scan (Enter)".into(), false),
+            "Remove Standalone" => ("Scan this folder file by file again?".into(), "Apply and scan (Enter)".into(), false),
+            "Mark as Explicit" => (format!("Mark {} {} as Explicit?", num(n), word(n)), "Mark as Explicit".into(), true),
+            "Unmark as Explicit" => (format!("Move {} {} back to Review?", num(n), word(n)), "Move to Review (Enter)".into(), false),
+            "Remove source" => (format!("Stop watching {}?", self.value), "Remove source (Enter)".into(), false),
+            "Discard collection" => ("Discard this collection?".into(), "Discard".into(), true),
+            "Rename location" => ("Rename backup location".into(), "Rename (Enter)".into(), false),
+            "Remove location" => (
+                format!("Remove backup location “{}”?", self.profiles.get(self.target).map_or("", |p| p.name.as_str())),
+                "Remove location".into(),
+                true,
+            ),
+            "Rename" => ("Rename the copy".into(), "Save (Enter)".into(), false),
+            "New tag" => (format!("New tag for {} {}", num(n), word(n)), "Add tag (Enter)".into(), false),
+            other => (other.to_string(), "Save (Enter)".into(), false),
+        };
+        let amber_bg = Color32::from_rgb(253, 246, 232);
+        let amber_line = Color32::from_rgb(232, 201, 140);
+        let amber_ink = Color32::from_rgb(122, 78, 6);
+        let mut ok = idle || matches!(title.as_str(), "Discard collection" | "Rename location");
+        let mut confirm = false;
+        let mut cancel = false;
+        let modal = Modal::new(Id::unique("bitburrow-dialog"))
+            .frame(
+                Frame::new()
+                    .fill(WHITE)
+                    .stroke(Stroke::new(1., Color32::from_rgb(185, 201, 211)))
+                    .inner_margin(Margin::same(22)),
+            )
+            .backdrop_color(Color32::from_rgba_unmultiplied(17, 43, 59, 107))
+            .show(ctx, |ui| {
+                ui.set_width(470.);
+                ui.spacing_mut().item_spacing.y = 8.;
+                ui.add(
+                    Label::new(RichText::new(&heading).font(FontId::new(18., FontFamily::Name("heading".into()))).color(INK))
+                        .wrap(),
+                );
+                ui.add_space(4.);
+                let muted = |ui: &mut Ui, s: &str| {
+                    ui.add(Label::new(RichText::new(s).size(13.5).color(MUTED)).wrap());
+                };
+                let file_list = |ui: &mut Ui, names: Vec<String>, total: usize| {
+                    Frame::new()
+                        .fill(Color32::from_rgb(246, 249, 251))
+                        .stroke(Stroke::new(1., LINE))
+                        .inner_margin(Margin::symmetric(12, 8))
+                        .show(ui, |ui| {
+                            ui.set_width(ui.available_width());
+                            for s in &names {
+                                ui.add(Label::new(RichText::new(s).size(13.).color(INK)).truncate());
+                            }
+                            if total > names.len() {
+                                ui.label(
+                                    RichText::new(format!("and {} more {}", num(total - names.len()), word(total - names.len())))
+                                        .size(13.)
+                                        .color(MUTED),
+                                );
+                            }
+                        });
+                };
+                let text_field = |ui: &mut Ui, value: &mut String, hint: &str| {
+                    let r = ui.add(TextEdit::singleline(value).hint_text(hint).desired_width(f32::INFINITY));
+                    if ui.memory(|m| m.focused().is_none()) {
+                        r.request_focus()
+                    }
+                };
+                match title.as_str() {
+                    "Back up" | "Copy to" => {
+                        let dest = if self.picked.is_empty() {
+                            format!(
+                                "{}  /  .bitburrow  /  Backup{}",
+                                self.profile().root,
+                                if self.view == View::Explicit { "  /  Explicit" } else { "" }
+                            )
+                        } else {
+                            self.picked.clone()
+                        };
+                        let bytes: u64 = self.output.iter().map(|&i| self.files[i].bytes).sum();
+                        Grid::new("copy-facts").num_columns(2).spacing(vec2(16., 6.)).show(ui, |ui| {
+                            for (k, v) in [
+                                ("Size", size(bytes)),
+                                ("Destination", dest),
+                                ("Originals", "Stay in place; every copy is verified".into()),
+                            ] {
+                                ui.label(RichText::new(k).size(13.).color(MUTED));
+                                ui.add(Label::new(RichText::new(v).size(13.5)).wrap());
+                                ui.end_row();
+                            }
+                        });
+                        let names = self
+                            .output
+                            .iter()
+                            .take(5)
+                            .map(|&i| {
+                                let f = &self.files[i];
+                                format!(
+                                    "{}  /  {}",
+                                    f.output(self.view, &self.filter),
+                                    if f.private() || !f.group.is_empty() { "Protected file" } else { f.name() }
+                                )
+                            })
+                            .collect();
+                        file_list(ui, names, self.output.len());
+                        if !self.search.is_empty() {
+                            muted(ui, "The search only filters the display. Check the file count above.");
+                        }
+                        let target = if self.picked.is_empty() { &self.profile().root } else { &self.picked };
+                        let drive = |p: &str| p.get(..2).filter(|d| d.ends_with(':')).map(|d| d.to_uppercase());
+                        if let Some(d) = drive(target)
+                            && self.output.iter().any(|&i| drive(&self.files[i].path).as_ref() == Some(&d))
+                        {
+                            let name = if self.picked.is_empty() { profile.clone() } else { leaf(&self.picked).to_string() };
+                            Frame::new()
+                                .fill(amber_bg)
+                                .stroke(Stroke::new(1., amber_line))
+                                .inner_margin(Margin::symmetric(12, 8))
+                                .show(ui, |ui| {
+                                    ui.set_width(ui.available_width());
+                                    ui.label(
+                                        RichText::new(format!("{name} is on the same drive as the originals ({d})"))
+                                            .strong()
+                                            .size(13.5)
+                                            .color(amber_ink),
+                                    );
+                                    ui.add(
+                                        Label::new(
+                                            RichText::new("If that drive fails, you lose the originals and the copies together.")
+                                                .size(13.)
+                                                .color(amber_ink),
+                                        )
+                                        .wrap(),
+                                    );
+                                });
+                        }
+                    }
+                    "Standalone" | "Remove Standalone" => {
+                        ui.add(Label::new(RichText::new(&self.value).size(13.5)).wrap());
+                        muted(
+                            ui,
+                            if title == "Standalone" {
+                                "BitBurrow adds a .burrowstandalone marker, rescans the folder and keeps it together as one unit."
+                            } else {
+                                "BitBurrow removes the .burrowstandalone marker and rescans, so each file is sorted on its own again."
+                            },
+                        );
+                    }
+                    "Mark as Explicit" => {
+                        muted(
+                            ui,
+                            &format!(
+                                "They move to the Explicit tab and leave every collection. They're only copied to {profile}'s separate Explicit folder, never next to ordinary files."
+                            ),
+                        );
+                        let names = self.selected.iter().take(5).map(|&i| self.files[i].name().to_string()).collect();
+                        file_list(ui, names, n);
+                        muted(ui, "Copies that already exist are not moved.");
+                    }
+                    "Unmark as Explicit" => {
+                        muted(ui, "They return to Review. Their original names become visible; previews stay hidden.");
+                    }
+                    "Remove source" => {
+                        let count = self.files_in(&self.value);
+                        let drive = if self.value.starts_with("\\\\") {
+                            "the network share".to_string()
+                        } else {
+                            self.value.get(..2).unwrap_or("this drive").to_uppercase()
+                        };
+                        muted(
+                            ui,
+                            &format!(
+                                "BitBurrow stops watching this folder. The {} {} already collected from it stay in the catalog with their collections and decisions.",
+                                num(count),
+                                word(count)
+                            ),
+                        );
+                        muted(
+                            ui,
+                            &format!(
+                                "Nothing is deleted: the files on {drive} and the copies already on {profile} stay where they are. You can add the folder again later."
+                            ),
+                        );
+                    }
+                    "Discard collection" => {
+                        let (count, name) = self
+                            .builder
+                            .as_ref()
+                            .map_or((0, String::new()), |b| (b.selected.len(), b.name.trim().to_string()));
+                        let name = if name.is_empty() { "this collection".to_string() } else { format!("“{name}”") };
+                        muted(
+                            ui,
+                            &format!(
+                                "You've ticked {} {} for {name}. Leaving now throws that selection away.",
+                                num(count),
+                                word(count)
+                            ),
+                        );
+                    }
+                    "Rename location" => {
+                        muted(ui, "Only the name shown in BitBurrow changes. The folder on disk keeps its name.");
+                        text_field(ui, &mut self.value, "Backup name");
+                        ok = !self.value.trim().is_empty();
+                    }
+                    "Remove location" => {
+                        let root = self.profiles.get(self.target).map_or(String::new(), |p| p.root.clone());
+                        muted(ui, "BitBurrow forgets this backup location and stops showing it on the dashboard.");
+                        muted(
+                            ui,
+                            &format!("Removing never deletes copied files: everything already in {root} stays where it is."),
+                        );
+                    }
+                    _ => {
+                        muted(
+                            ui,
+                            match title.as_str() {
+                                "Rename" => "Name used for exported copies. The original keeps its name.",
+                                "New tag" => "Tags are your own labels. They never change the files.",
+                                _ => "Name",
+                            },
+                        );
+                        text_field(ui, &mut self.value, "Name");
+                        ok &= valid(&self.value);
+                        if title == "New tag" {
+                            // Tags are stored comma-separated, so a comma would split one tag into two.
+                            ok &= !self.value.contains(',');
+                        }
+                    }
+                }
+                ui.add_space(10.);
+                ui.horizontal(|ui| {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        let discard = title == "Discard collection";
+                        let fill = if danger { RED } else { TEAL };
+                        if ui
+                            .add_enabled(ok, Button::new(RichText::new(&yes).color(if discard { RED } else { WHITE })).fill(if discard { WHITE } else { fill }))
+                            .clicked()
+                        {
+                            confirm = true
+                        }
+                        let cancel_label = if discard { "Keep editing (Esc)" } else { "Cancel (Esc)" };
+                        let b = if discard {
+                            Button::new(RichText::new(cancel_label).color(WHITE)).fill(TEAL)
+                        } else {
+                            Button::new(cancel_label)
+                        };
+                        if ui.add(b).clicked() {
+                            cancel = true
+                        }
+                    });
+                });
+            });
+        if modal.should_close() {
+            cancel = true
+        }
+        // Enter confirms safe dialogs only; destructive ones need a click. The Enter that opened
+        // a dialog (a focused button) must not also confirm it on the same frame.
+        let fresh = self.shown != title;
+        self.shown = title.clone();
+        if enter_confirms(danger, fresh, ok, cancel) && ctx.input(|i| i.key_pressed(Key::Enter)) {
+            confirm = true
+        }
+        if confirm {
+            self.confirm_dialog(ctx, &title);
             self.dialog.clear()
+        } else if cancel {
+            self.picked.clear();
+            self.nav_to = None;
+            self.dialog.clear()
+        }
+        if self.dialog.is_empty() {
+            self.shown.clear()
+        }
+    }
+    fn confirm_dialog(&mut self, ctx: &Context, title: &str) {
+        let mut files = self.selection();
+        match title {
+            "Back up" | "Copy to" => self.submit_copy(ctx),
+            "Standalone" | "Remove Standalone" => self.launch(
+                ctx,
+                json!({"cmd":"standalone","path":self.value,"enable":title=="Standalone"}),
+            ),
+            "Create subfolder" => {
+                if let Some(n) = &self.current {
+                    let path = format!("{}\\{}", n.key, self.value);
+                    self.fold.insert(n.key.clone(), true);
+                    self.edit(ctx, vec![], vec![path])
+                }
+            }
+            "Remove source" => {
+                let value = self.value.clone();
+                let p = &mut self.profiles[self.idx];
+                p.sources.retain(|s| !s.eq_ignore_ascii_case(&value));
+                self.store();
+                self.scan(ctx)
+            }
+            "Discard collection" => {
+                self.builder = None;
+                if let Some(collect) = self.nav_to.take() {
+                    self.collect = collect
+                }
+            }
+            "Rename location" => {
+                if let Some(p) = self.profiles.get_mut(self.target) {
+                    p.name = self.value.trim().to_string();
+                    self.store()
+                }
+            }
+            "Remove location" => {
+                // Only the profile entry goes; nothing on disk is touched.
+                if self.profiles.len() > 1 && self.target < self.profiles.len() {
+                    let (idx, current) = index_after_remove(self.idx, self.target, self.profiles.len());
+                    self.profiles.remove(self.target);
+                    self.idx = idx;
+                    self.store();
+                    if current {
+                        self.load(ctx)
+                    }
+                }
+            }
+            _ => {
+                let before = files.clone();
+                for f in &mut files {
+                    match title {
+                        "Rename" => {
+                            f.alias = if self.value == leaf(&f.path) {
+                                String::new()
+                            } else {
+                                self.value.clone()
+                            }
+                        }
+                        "New tag" => {
+                            if !f.tags.split(", ").any(|t| t == self.value) {
+                                if !f.tags.is_empty() {
+                                    f.tags.push_str(", ")
+                                }
+                                f.tags.push_str(&self.value)
+                            }
+                        }
+                        "Mark as Explicit" => {
+                            f.category = "Explicit".into();
+                            f.reason = "Explicit".into()
+                        }
+                        "Unmark as Explicit" => {
+                            f.category = "Review".into();
+                            f.reason = "Manual review".into()
+                        }
+                        _ => {}
+                    }
+                }
+                if files.is_empty() {
+                    return;
+                }
+                let n = files.len();
+                let text = match title {
+                    "Rename" => Some("Renamed the copy".to_string()),
+                    "New tag" => Some(format!("Tagged {n} file{} “{}”", if n == 1 { "" } else { "s" }, self.value)),
+                    _ => None,
+                };
+                self.edit(ctx, files, vec![]);
+                // Explicit changes are not undoable: the engine isolates those files.
+                self.undo = text.map(|text| Undo { text, files: before, at: ctx.input(|i| i.time) });
+            }
         }
     }
 }
@@ -635,7 +1051,10 @@ fn main() -> eframe::Result {
         viewport: ViewportBuilder::default()
             .with_icon(IconData { width: icon.width(), height: icon.height(), rgba: icon.into_raw() })
             .with_inner_size([1210., 830.])
-            .with_min_inner_size([940., 680.]),
+            .with_min_inner_size([940., 680.])
+            // The app bar is the title bar (GitForge style): no Windows caption above it.
+            .with_decorations(false)
+            .with_maximized(true),
         ..Default::default()
     };
     eframe::run_native(
@@ -648,4 +1067,63 @@ fn main() -> eframe::Result {
             Ok(Box::new(app))
         }),
     )
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn desk(paths: &[&str]) -> Desktop {
+        Desktop {
+            files: paths
+                .iter()
+                .map(|p| FileItem { path: (*p).into(), ..Default::default() })
+                .collect(),
+            ..Default::default()
+        }
+    }
+    #[test]
+    fn files_in_counts_files_under_folder() {
+        let d = desk(&["C:\\Photos\\a.jpg", "C:\\Photos\\sub\\b.jpg", "C:\\Other\\c.jpg"]);
+        assert_eq!(d.files_in("C:\\Photos"), 2);
+    }
+    #[test]
+    fn files_in_is_case_insensitive() {
+        let d = desk(&["C:\\Photos\\a.jpg"]);
+        assert_eq!(d.files_in("c:\\PHOTOS"), 1);
+    }
+    #[test]
+    fn files_in_ignores_trailing_backslash() {
+        let d = desk(&["C:\\Photos\\a.jpg"]);
+        assert_eq!(d.files_in("C:\\Photos\\"), 1);
+        assert_eq!(d.files_in("C:\\Photos\\\\"), 1);
+    }
+    #[test]
+    fn files_in_does_not_match_sibling_with_same_prefix() {
+        let d = desk(&["C:\\Photos2\\a.jpg", "C:\\Photos\\b.jpg"]);
+        assert_eq!(d.files_in("C:\\Photos"), 1);
+    }
+    #[test]
+    fn files_in_counts_exact_path_match() {
+        let d = desk(&["C:\\Photos\\a.jpg"]);
+        assert_eq!(d.files_in("C:\\Photos\\a.jpg"), 1);
+    }
+    #[test]
+    fn files_in_drive_root() {
+        let d = desk(&["C:\\a.jpg", "D:\\b.jpg"]);
+        assert_eq!(d.files_in("C:\\"), 1);
+    }
+    #[test]
+    fn files_in_empty_catalog_or_no_match_is_zero() {
+        assert_eq!(desk(&[]).files_in("C:\\x"), 0);
+        assert_eq!(desk(&["C:\\a"]).files_in("E:\\x"), 0);
+    }
+    #[test]
+    fn files_in_empty_source_matches_nothing_rooted() {
+        // "" -> prefix "\\": no catalog path starts with a backslash
+        assert_eq!(desk(&["C:\\a.jpg"]).files_in(""), 0);
+    }
+    #[test]
+    fn files_in_forward_slash_source_does_not_match() {
+        // documents current behaviour: only backslashes are understood
+        assert_eq!(desk(&["C:\\Photos\\a.jpg"]).files_in("C:/Photos"), 0);
+    }
 }

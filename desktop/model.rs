@@ -47,6 +47,57 @@ pub fn valid(s: &str) -> bool {
         && !s.starts_with(".bitburrow")
         && s.len() < 190
 }
+/// Normalises a new collection name ("A / B" → "A\B") or says why it can't be used.
+pub fn collection_name(raw: &str, existing: &[String]) -> Result<String, String> {
+    let name = raw
+        .replace('/', "\\")
+        .split('\\')
+        .map(str::trim)
+        .collect::<Vec<_>>()
+        .join("\\");
+    if name.is_empty() {
+        return Err("Add a name to create the collection".into());
+    }
+    for part in name.split('\\') {
+        if part.is_empty() {
+            return Err("A level of the name is empty · remove the extra “/”".into());
+        }
+        if let Some(c) = part.chars().find(|c| ":?*\"<>|".contains(*c)) {
+            let fixed = name
+                .replace([':', '?', '*', '"', '<', '>', '|'], " ")
+                .split_whitespace()
+                .collect::<Vec<_>>()
+                .join(" ");
+            return Err(format!("Can't contain “{c}” · try “{fixed}”"));
+        }
+        let stem = part.split('.').next().unwrap_or("").trim_end().to_ascii_lowercase();
+        let numbered = |p: &str| {
+            stem.strip_prefix(p)
+                .is_some_and(|d| d.len() == 1 && d.chars().all(|c| c.is_ascii_digit()))
+        };
+        if ["con", "prn", "aux", "nul"].contains(&stem.as_str()) || numbered("com") || numbered("lpt")
+        {
+            return Err(format!("“{part}” is a name Windows reserves"));
+        }
+        if part.ends_with('.') {
+            return Err("Can't end with “.”".into());
+        }
+        if part.to_ascii_lowercase().starts_with(".bitburrow") {
+            return Err("Names starting with “.bitburrow” are kept for BitBurrow itself".into());
+        }
+        if part.len() >= 190 {
+            return Err("Too long · keep each level under 190 characters".into());
+        }
+    }
+    let first = name.split('\\').next().unwrap_or("");
+    if ["default", "content", "timeline", "explicit"].contains(&first.to_lowercase().as_str()) {
+        return Err(format!("“{first}” is a built-in view · choose another name"));
+    }
+    if existing.iter().any(|c| c.eq_ignore_ascii_case(&name)) {
+        return Err(format!("You already have a collection called “{name}”"));
+    }
+    Ok(name)
+}
 pub fn size(n: u64) -> String {
     let mut v = n as f64;
     for unit in ["B", "KB", "MB", "GB", "TB"] {
@@ -527,5 +578,263 @@ pub fn engine(request: Value, ctx: eframe::egui::Context) -> Task {
         error: String::new(),
         paused: false,
         progress: Value::Null,
+    }
+}
+/// Tags offered in the file menu: the defaults, then every tag already used on a
+/// non-Explicit file. Explicit files never contribute, so their tags can't leak into ordinary views.
+pub fn tag_choices(files: &[FileItem]) -> Vec<String> {
+    let mut tags: Vec<String> = ["Favorites", "Personal", "Work", "Travel"].iter().map(|s| s.to_string()).collect();
+    for f in files.iter().filter(|f| !f.private()) {
+        for t in f.tags.split(", ").filter(|t| !t.is_empty()) {
+            if !tags.iter().any(|x| x == t) {
+                tags.push(t.to_owned())
+            }
+        }
+    }
+    tags
+}
+/// Bytes still to copy: files not yet verified, leaving out Explicit and held (to-review) files.
+pub fn ready_bytes(files: &[FileItem]) -> u64 {
+    files.iter().filter(|f| !f.verified && !f.private() && !f.held()).map(|f| f.bytes).sum()
+}
+/// Current profile index after removing profile `target` from a list of `len` (len >= 2).
+/// Returns (new index, whether the removed profile was the current one).
+pub fn index_after_remove(idx: usize, target: usize, len: usize) -> (usize, bool) {
+    let current = target == idx;
+    let idx = if target < idx { idx - 1 } else { idx };
+    (idx.min(len - 2), current)
+}
+/// Whether Enter confirms a dialog: safe dialogs only, never on the frame the dialog opened,
+/// never when the confirm button is disabled or Cancel was pressed.
+pub fn enter_confirms(danger: bool, fresh: bool, ok: bool, cancel: bool) -> bool {
+    !danger && !fresh && ok && !cancel
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn ok(s: &str) -> String {
+        collection_name(s, &[]).unwrap()
+    }
+    fn err(s: &str) -> String {
+        collection_name(s, &[]).unwrap_err()
+    }
+    #[test]
+    fn collection_name_accepts_plain_name() {
+        assert_eq!(ok("Holiday"), "Holiday");
+    }
+    #[test]
+    fn collection_name_trims_whitespace() {
+        assert_eq!(ok("  Holiday  "), "Holiday");
+    }
+    #[test]
+    fn collection_name_normalises_slashes_and_spaces() {
+        assert_eq!(ok("A / B"), "A\\B");
+        assert_eq!(ok("A \\ B / C"), "A\\B\\C");
+    }
+    #[test]
+    fn collection_name_keeps_inner_spaces() {
+        assert_eq!(ok("My  Trip"), "My  Trip");
+    }
+    #[test]
+    fn collection_name_rejects_empty_and_blank() {
+        assert!(err("").contains("Add a name"));
+        assert!(err("   ").contains("empty") || err("   ").contains("Add a name"));
+    }
+    #[test]
+    fn collection_name_rejects_empty_level() {
+        assert!(err("A//B").contains("empty"));
+        assert!(err("A/ /B").contains("empty"));
+        assert!(err("/A").contains("empty"));
+        assert!(err("A/").contains("empty"));
+    }
+    #[test]
+    fn collection_name_rejects_each_illegal_char_with_suggestion() {
+        for c in [':', '?', '*', '"', '<', '>', '|'] {
+            let e = err(&format!("A{c}B"));
+            assert!(e.contains(c), "{c}: {e}");
+            assert!(e.contains("try “A B”"), "{c}: {e}");
+        }
+    }
+    #[test]
+    fn collection_name_suggestion_collapses_spaces_and_keeps_levels() {
+        let e = err("Trip: 2020 / x");
+        assert!(e.contains("try “Trip 2020\\x”"), "{e}");
+    }
+    #[test]
+    fn collection_name_rejects_reserved_names_case_insensitive() {
+        for n in ["con", "CON", "Prn", "aux", "NUL", "com1", "COM9", "lpt1", "Lpt9"] {
+            assert!(err(n).contains("reserves"), "{n}");
+        }
+    }
+    #[test]
+    fn collection_name_rejects_reserved_names_with_extension() {
+        assert!(err("con.txt").contains("reserves"));
+        assert!(err("nul.tar.gz").contains("reserves"));
+    }
+    #[test]
+    fn collection_name_rejects_nested_reserved_level() {
+        assert!(err("Photos/con").contains("reserves"));
+    }
+    #[test]
+    fn collection_name_allows_near_reserved_names() {
+        for n in ["com10", "console", "conx", "com", "lpt", "xcon"] {
+            assert_eq!(ok(n), n, "{n}");
+        }
+    }
+    #[test]
+    fn collection_name_rejects_com0_and_lpt0_as_windows_reserved() {
+        for n in ["com0", "lpt0", "COM0.txt"] {
+            assert!(err(n).contains("reserves"), "{n}");
+        }
+    }
+    #[test]
+    fn collection_name_rejects_level_ending_with_dot() {
+        assert!(err("A.").contains("end with"));
+        assert!(err("A./B").contains("end with"));
+        assert!(err("A/B.").contains("end with"));
+    }
+    #[test]
+    fn collection_name_rejects_bitburrow_prefix_any_level_any_case() {
+        assert!(err(".bitburrow").contains(".bitburrow"));
+        assert!(err(".BitBurrow-x").contains(".bitburrow"));
+        assert!(err("A/.bitburrow").contains(".bitburrow"));
+    }
+    #[test]
+    fn collection_name_allows_bitburrow_not_at_start() {
+        assert_eq!(ok("my.bitburrow"), "my.bitburrow");
+        assert_eq!(ok("bitburrow"), "bitburrow");
+    }
+    #[test]
+    fn collection_name_length_boundary_189_ok_190_rejected() {
+        let a = "a".repeat(189);
+        assert_eq!(ok(&a), a);
+        assert!(err(&"a".repeat(190)).contains("Too long"));
+    }
+    #[test]
+    fn collection_name_length_is_per_level() {
+        let a = "a".repeat(189);
+        let n = format!("{a}/{a}");
+        assert_eq!(ok(&n), format!("{a}\\{a}"));
+        assert!(err(&format!("{a}/{}", "b".repeat(190))).contains("Too long"));
+    }
+    #[test]
+    fn collection_name_length_counts_bytes_not_chars() {
+        // 95 two-byte chars = 190 bytes
+        assert!(err(&"é".repeat(95)).contains("Too long"));
+        assert_eq!(ok(&"é".repeat(94)), "é".repeat(94));
+    }
+    #[test]
+    fn collection_name_rejects_builtin_first_level_any_case() {
+        for n in ["default", "Content", "TIMELINE", "Explicit", "default/sub"] {
+            assert!(err(n).contains("built-in"), "{n}");
+        }
+    }
+    #[test]
+    fn collection_name_builtin_only_blocked_at_first_level() {
+        assert_eq!(ok("Photos/Default"), "Photos\\Default");
+        assert_eq!(ok("Photos/timeline"), "Photos\\timeline");
+    }
+    #[test]
+    fn collection_name_allows_builtin_as_prefix_of_longer_name() {
+        assert_eq!(ok("Defaults"), "Defaults");
+        assert_eq!(ok("Explicit stuff"), "Explicit stuff");
+    }
+    #[test]
+    fn collection_name_reserved_only_blocked_at_any_level_but_builtin_first_only() {
+        // reserved names are checked per level (documented behaviour), built-ins only first
+        assert!(err("A/aux").contains("reserves"));
+    }
+    #[test]
+    fn collection_name_rejects_existing_case_insensitively() {
+        let ex = vec!["Holiday".to_string(), "A\\B".to_string()];
+        assert!(collection_name("holiday", &ex).unwrap_err().contains("already"));
+        assert!(collection_name("a / b", &ex).unwrap_err().contains("already"));
+    }
+    #[test]
+    fn collection_name_allows_parent_or_child_of_existing() {
+        let ex = vec!["A\\B".to_string()];
+        assert_eq!(collection_name("A", &ex).unwrap(), "A");
+        assert_eq!(collection_name("A/B/C", &ex).unwrap(), "A\\B\\C");
+    }
+    #[test]
+    fn collection_name_existing_error_shows_normalised_name() {
+        let ex = vec!["A\\B".to_string()];
+        let e = collection_name("A / B", &ex).unwrap_err();
+        assert!(e.contains("“A\\B”"), "{e}");
+    }
+    fn file(cat: &str, tags: &str, bytes: u64, verified: bool) -> FileItem {
+        FileItem { category: cat.into(), tags: tags.into(), bytes, verified, ..Default::default() }
+    }
+    #[test]
+    fn tag_choices_starts_with_defaults_in_order() {
+        assert_eq!(tag_choices(&[]), ["Favorites", "Personal", "Work", "Travel"]);
+    }
+    #[test]
+    fn tag_choices_appends_first_seen_deduped_skipping_empty_parts() {
+        let f = [file("Photos", "zeta, alpha", 0, false), file("Photos", "alpha, , beta, Work", 0, false), file("Photos", "", 0, false)];
+        assert_eq!(tag_choices(&f), ["Favorites", "Personal", "Work", "Travel", "zeta", "alpha", "beta"]);
+    }
+    #[test]
+    fn tag_choices_never_includes_explicit_file_tags() {
+        let f = [file("Explicit", "secret, Work", 0, false), file("Photos", "shown", 0, false)];
+        let t = tag_choices(&f);
+        assert!(!t.contains(&"secret".to_string()));
+        assert_eq!(t, ["Favorites", "Personal", "Work", "Travel", "shown"]);
+    }
+    #[test]
+    fn tag_choices_includes_held_file_tags() {
+        assert!(tag_choices(&[file("Review", "r", 0, false)]).contains(&"r".to_string()));
+    }
+    #[test]
+    fn ready_bytes_sums_unverified_normal_files() {
+        assert_eq!(ready_bytes(&[file("Photos", "", 10, false), file("Docs", "", 5, false)]), 15);
+        assert_eq!(ready_bytes(&[]), 0);
+    }
+    #[test]
+    fn ready_bytes_excludes_explicit() {
+        assert_eq!(ready_bytes(&[file("Explicit", "", 100, false), file("Photos", "", 1, false)]), 1);
+    }
+    #[test]
+    fn ready_bytes_excludes_held() {
+        assert_eq!(ready_bytes(&[file("Review", "", 100, false), file("Photos", "", 1, false)]), 1);
+    }
+    #[test]
+    fn ready_bytes_excludes_verified() {
+        assert_eq!(ready_bytes(&[file("Photos", "", 100, true), file("Photos", "", 1, false)]), 1);
+    }
+    #[test]
+    fn index_after_remove_before_current_shifts_down() {
+        assert_eq!(index_after_remove(2, 1, 4), (1, false));
+        assert_eq!(index_after_remove(1, 0, 3), (0, false));
+    }
+    #[test]
+    fn index_after_remove_after_current_keeps_index() {
+        assert_eq!(index_after_remove(1, 2, 4), (1, false));
+        assert_eq!(index_after_remove(0, 1, 2), (0, false));
+    }
+    #[test]
+    fn index_after_remove_current_in_middle_flags_and_keeps_index() {
+        assert_eq!(index_after_remove(1, 1, 4), (1, true));
+        assert_eq!(index_after_remove(0, 0, 3), (0, true));
+    }
+    #[test]
+    fn index_after_remove_current_last_clamps() {
+        assert_eq!(index_after_remove(3, 3, 4), (2, true));
+        assert_eq!(index_after_remove(1, 1, 2), (0, true));
+    }
+    #[test]
+    fn index_after_remove_last_before_current_never_exceeds_new_len() {
+        assert_eq!(index_after_remove(3, 0, 4), (2, false));
+    }
+    #[test]
+    fn enter_confirms_only_when_safe_not_fresh_ok_not_cancelled() {
+        assert!(enter_confirms(false, false, true, false));
+    }
+    #[test]
+    fn enter_confirms_false_for_each_single_flag_flip() {
+        assert!(!enter_confirms(true, false, true, false));
+        assert!(!enter_confirms(false, true, true, false));
+        assert!(!enter_confirms(false, false, false, false));
+        assert!(!enter_confirms(false, false, true, true));
     }
 }
