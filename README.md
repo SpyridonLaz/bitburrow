@@ -25,7 +25,7 @@ Build from the project directory with `.\build.ps1` (Rust toolchain and cached d
 
 ---
 
-# Legacy documentation: BitBurrow 2.7 Preview 1
+# Legacy documentation: BitBurrow 0.27
 
 **Windows x64.** Read `docs\ORGANIZE.md` for the new features, release limits and recovery steps.
 

@@ -16,7 +16,7 @@ BitBurrow is a local, one-way backup and file-organization app for Windows, buil
 Long-form documents in `../docs/`:
 - `refactor-plan.md` — current product brief (Dec 13 2026, "Organize first, back up safely") and its acceptance checklist
 - `BitBurrow_PLAN.md` — the full design plan (hybrid storage, protected groups, safe migration, journal)
-- `ORGANIZE.md`, `RELEASE.md`, `TEST-RESULTS.txt` — the legacy 2.7 WPF preview: user guide, release assessment and its last test run (236 OK)
+- `ORGANIZE.md`, `RELEASE.md`, `TEST-RESULTS.txt` — the legacy 0.27 WPF preview: user guide, release assessment and its last test run (236 OK)
 - `../design/Start here.md`, `../design/Workspace-Preview-3.html` — HTML design reviews with sample data
 
 ## Hard rules

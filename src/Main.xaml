@@ -1,6 +1,6 @@
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="BitBurrow 2.7 Preview  •  Local backup" Width="1240" Height="850" MinWidth="940" MinHeight="680"
+        Title="BitBurrow 0.27  •  Local backup" Width="1240" Height="850" MinWidth="940" MinHeight="680"
         WindowStartupLocation="CenterScreen" Background="#F4F7FA" Foreground="#182B3B"
         FontFamily="Segoe UI" FontSize="13" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
   <Window.Resources>

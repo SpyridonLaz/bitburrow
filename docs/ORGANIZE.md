@@ -1,4 +1,4 @@
-# BitBurrow 2.7 Preview 1
+# BitBurrow 0.27
 
 Windows x64 • Built from the BitBurrow 2.5 release source
 

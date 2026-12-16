@@ -1,4 +1,4 @@
-# BitBurrow 2.7 Preview 1 · Release assessment
+# BitBurrow 0.27 · Release assessment
 
 Use the top tabs during a scan. The active source and destination stay fixed until the job finishes. Archive groups copies by original folder. Organize shows indexed source folders and virtual collections. Select a source folder to select its indexed contents.
 
