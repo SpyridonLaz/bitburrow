@@ -25,3 +25,18 @@ Allow review decisions on completed rows during backups. Serialize work on the s
 ## Proposals and precedence
 
 Where this file and `docs/refactor-plan.md` disagree on screens and flows, the refactor plan wins. Superseded 2.5 ideas and future proposals are kept in `.agentic/proposed.md`. No destructive migration of earlier backup trees is authorized.
+
+
+## Agent skills
+
+### Issue tracker
+
+Issues live in GitHub Issues on SpyridonLaz/bitburrow (gh CLI). See `docs/agents/issue-tracker.md`.
+
+### Triage labels
+
+Default five labels: needs-triage, needs-info, ready-for-agent, ready-for-human, wontfix. See `docs/agents/triage-labels.md`.
+
+### Domain docs
+
+Single-context, kept in the existing `.agentic/glossary.md` and `.agentic/decisions.md` (no root GLOSSARY.md, no docs/adr/). See `docs/agents/domain.md`.
