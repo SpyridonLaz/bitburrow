@@ -215,7 +215,15 @@ static class Engine {
             else if(f.removed){
                 Entry live;
                 // The original came back with the same bytes (restored from its copy): the live entry replaces it.
-                if(all.TryGetValue(f.path,out live)&&!live.removed&&live.hash==f.hash)continue;
+                if(all.TryGetValue(f.path,out live)&&!live.removed&&live.hash==f.hash){
+                    // It has a new identity, so it found no decisions of its own: it takes the old entry's.
+                    if(!live.manual&&live.alias==""&&live.collections.Count==0&&live.placement==""&&live.timeline==""){
+                        live.alias=f.alias;live.collections=f.collections;live.placement=f.placement;live.timeline=f.timeline;
+                        if(live.tags=="")live.tags=f.tags;
+                        if(f.manual&&live.category!="Explicit"&&live.group==""){live.category=f.category;live.reason=f.reason;live.manual=true;}
+                    }
+                    continue;
+                }
                 if(all.ContainsKey(f.path)||File.Exists(f.path)||Directory.Exists(f.path))f.path=Retired(f.path,all);
                 all[f.path]=f;
             }
@@ -317,6 +325,19 @@ static class Engine {
         }
         if(expected.Count!=0)throw new IOException("Incomplete standalone folder. Scan again.");
     }
+    sealed class CopyRow { public Entry f; public string folder, inner, relative, target; }
+    // Numbered free name, as the legacy backup does: "a.bin", "a (1).bin", "a (2).bin"…
+    static string Numbered(string name,int n){
+        return n==0?name:Path.GetFileNameWithoutExtension(name)+" ("+n+")"+Path.GetExtension(name);
+    }
+    // A target is usable when nothing is there, or the same bytes already are (then it is reused).
+    static bool Usable(string target,string hash,HashSet<string> taken){
+        if(taken.Contains(target)||Directory.Exists(target))return false;
+        // A file where one of its folders must go (a group member that became a folder) blocks it too.
+        for(var dir=Path.GetDirectoryName(target);!String.IsNullOrEmpty(dir)&&!cmp.Equals(dir.TrimEnd('\\'),root.TrimEnd('\\'));dir=Path.GetDirectoryName(dir))
+            if(File.Exists(dir))return false;
+        return !File.Exists(target)||Recovery.Matches(target,hash,stop.Token);
+    }
     static void Copy(Request r){
         var to=r.destination==""?root:OutsideInstall(Backup.Root(r.destination));
         bool export=r.destination!="";
@@ -328,22 +349,56 @@ static class Engine {
             string branch=Library.Branch(x.placement);
             if(r.restricted)branch="Explicit";
             else if(Library.Under(branch,"Explicit"))throw new IOException("Reserved private destination.");
+            string inner=Library.CheckedAlias(f.alias==""?Path.GetFileName(f.path):f.alias);
             if(f.group!=""){
                 string tail=Path.GetDirectoryName(f.path.Substring(f.group.TrimEnd('\\').Length).TrimStart('\\'));
                 branch=Path.Combine(r.restricted?"Explicit":"Standalone",new DirectoryInfo(f.group).Name.Replace(':','-'));
-                if(!String.IsNullOrEmpty(tail))branch=Path.Combine(branch,Library.Branch(tail));
+                if(!String.IsNullOrEmpty(tail))inner=Path.Combine(Library.Branch(tail),inner);
             }
-            string name=Library.CheckedAlias(f.alias==""?Path.GetFileName(f.path):f.alias);
-            string relative=Path.Combine(export?"":DriveSetup.Output,branch,name);
-            return new{f,relative,target=OutsideInstall(Backup.Resolve(to,relative))};
+            return new CopyRow{f=f,folder=Path.Combine(export?"":DriveSetup.Output,branch),inner=inner};
         }).ToArray();
-        if(rows.Select(x=>x.target).Distinct(cmp).Count()!=rows.Length)throw new IOException("Name collision. Set a unique alias before copying.");
         if(rows.Any(x=>x.f.group!="")){
             var all=db.Query("SELECT payload FROM desktop_files").Select(x=>json.Deserialize<Entry>(x[0])).Where(x=>x.group!="").ToLookup(x=>x.group,cmp);
             foreach(var g in rows.Where(x=>x.f.group!="").GroupBy(x=>x.f.group,cmp)){
                 if(g.Count()!=all[g.Key].Count())throw new IOException("Select the entire standalone folder.");
                 CheckGroup(g.Key,all[g.Key]);
             }
+        }
+        // Conflicting content never overwrites a copy: it gets the next numbered name. A standalone
+        // folder stays one unit, so the whole folder moves to "Name (1)" instead of single files.
+        var taken=new HashSet<string>(cmp);
+        // Numbering only renames the file (or the group folder), so a file sitting where a folder above
+        // it must go can never be numbered away: refuse instead of trying forever.
+        Action<string> clear=folder=>{
+            for(var dir=OutsideInstall(Backup.Resolve(to,folder));!String.IsNullOrEmpty(dir)&&!cmp.Equals(dir.TrimEnd('\\'),to.TrimEnd('\\'));dir=Path.GetDirectoryName(dir))
+                if(File.Exists(dir))throw new IOException("A file in the backup folder is in the way of "+Path.GetFileName(dir)+". Choose another place.");
+        };
+        foreach(var row in rows)clear(row.f.group==""?row.folder:Path.GetDirectoryName(row.folder));
+        Func<CopyRow,string,string> place=(row,folder)=>{
+            row.relative=Path.Combine(folder,row.inner);
+            return row.target=OutsideInstall(Backup.Resolve(to,row.relative));
+        };
+        foreach(var g in rows.Where(x=>x.f.group!="").GroupBy(x=>x.f.group,cmp)){
+            for(int n=0;;n++){
+                stop.Token.ThrowIfCancellationRequested();
+                var folder=g.First().folder;
+                folder=Path.Combine(Path.GetDirectoryName(folder),Numbered(Path.GetFileName(folder),n));
+                if(File.Exists(OutsideInstall(Backup.Resolve(to,folder))))continue;
+                var seen=new HashSet<string>(taken,cmp);
+                if(g.All(row=>{var t=place(row,folder);bool ok=Usable(t,row.f.hash,seen);seen.Add(t);return ok;})){
+                    foreach(var row in g)taken.Add(row.target);
+                    break;
+                }
+            }
+        }
+        foreach(var row in rows.Where(x=>x.f.group=="")){
+            string name=row.inner;
+            for(int n=0;;n++){
+                stop.Token.ThrowIfCancellationRequested();
+                row.inner=Numbered(name,n);
+                if(Usable(place(row,row.folder),row.f.hash,taken))break;
+            }
+            taken.Add(row.target);
         }
         int i=0;
         foreach(var row in rows){

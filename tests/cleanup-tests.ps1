@@ -1140,6 +1140,206 @@ $tests['26 CR-15 catch-all hides engine error text that contains a path'] = {
     }
 }
 
+# ---- CR-16 numbered copy names
+function Mutate([string]$path, [int]$seed) { $b = New-Object byte[] 4096; (New-Object Random $seed).NextBytes($b); [IO.File]::WriteAllBytes($path, $b) }
+function CopyOne($fx, $e, [bool]$restricted = $false, [string]$placement = '') {
+    $p = if ($placement) { $placement } else { $e.category }
+    Invoke-Engine @{ cmd = 'copy'; root = $fx.root; sources = @($fx.src); destination = ''; restricted = $restricted; files = @(@{ path = $e.path; hash = $e.hash; placement = $p }) }
+}
+function Tgt($e) { ($e.target -replace '^.*?Backup\\', '') }
+
+$tests['27 CR-16 changed file at a copied path gets the next numbered name'] = {
+    $fx = New-Fixture @('a.bin') 4096
+    $e0 = Row (Prepare $fx) 'a.bin'
+    $orig = [IO.File]::ReadAllBytes($e0.path)
+    $oldCopy = CopyPath $fx $e0
+    Check ((Tgt $e0) -eq 'Generic\a.bin') "first copy is Generic\a.bin (got $(Tgt $e0))"
+    Mutate $e0.path 1
+    $e1 = Row (Entries (Scan $fx)) 'a.bin'
+    Check ($e1.hash -ne $e0.hash) 'rescan sees new bytes'
+    $c = CopyOne $fx $e1; Check (-not (Errmsg $c)) "copy ok ('$(Errmsg $c)')"
+    $e1 = Row (Library $fx) 'a.bin'
+    Check ((Tgt $e1) -eq 'Generic\a (1).bin' -and $e1.verified -eq $true) "second target Generic\a (1).bin verified (got $(Tgt $e1)/$($e1.verified))"
+    Check ((Sha $oldCopy) -eq $e0.hash) 'old copy intact with old bytes'
+    Check ((Sha (CopyPath $fx $e1)) -eq $e1.hash) 'new copy has new bytes'
+    Mutate $e1.path 2
+    $e2 = Row (Entries (Scan $fx)) 'a.bin'
+    $c = CopyOne $fx $e2; Check (-not (Errmsg $c)) "third copy ok ('$(Errmsg $c)')"
+    $e2 = Row (Library $fx) 'a.bin'
+    Check ((Tgt $e2) -eq 'Generic\a (2).bin' -and $e2.verified -eq $true) "third target Generic\a (2).bin (got $(Tgt $e2))"
+    Check ((Sha $oldCopy) -eq $e0.hash -and (Sha (CopyPath $fx $e1)) -eq $e1.hash) 'earlier copies still intact'
+    # Revert to the original bytes: re-linked to a.bin by scan recovery, or reused by copy; never a new file.
+    [IO.File]::WriteAllBytes($e0.path, $orig)
+    $e3 = Row (Entries (Scan $fx)) 'a.bin'
+    if (-not ($e3.verified -eq $true)) { $c = CopyOne $fx $e3; Check (-not (Errmsg $c)) "reuse copy ok ('$(Errmsg $c)')"; $e3 = Row (Library $fx) 'a.bin' }
+    Check ((Tgt $e3) -eq 'Generic\a.bin' -and $e3.verified -eq $true -and $e3.hash -eq $e0.hash) "reverted bytes link to Generic\a.bin (got $(Tgt $e3))"
+    $n = @(Get-ChildItem -LiteralPath (Split-Path -Parent $oldCopy) -File).Count
+    Check ($n -eq 3) "no new file for reverted bytes (3 copies, got $n)"
+}
+
+$tests['28 CR-16 same name in one batch or one at a time gets p and p (1)'] = {
+    $fx = New-Fixture @('x\p.bin','y\p.bin') 4096
+    $s = Entries (Scan $fx)
+    $c = CopyAll $fx $s; Check (-not (Errmsg $c)) "batch copy ok ('$(Errmsg $c)')"
+    $t = @(Library $fx | ForEach-Object { Tgt $_ } | Sort-Object)
+    Check (($t -join '|') -eq 'Generic\p (1).bin|Generic\p.bin') "batch targets (got $($t -join '|'))"
+    Check (@(Library $fx | Where-Object { $_.verified -ne $true }).Count -eq 0) 'both verified'
+    $fy = New-Fixture @('x\p.bin','y\p.bin') 4096
+    $s = Entries (Scan $fy)
+    foreach ($e in $s) { $c = CopyOne $fy $e; Check (-not (Errmsg $c)) "single copy ok ('$(Errmsg $c)')" }
+    $lib = Library $fy
+    $t = @($lib | ForEach-Object { Tgt $_ } | Sort-Object)
+    Check (($t -join '|') -eq 'Generic\p (1).bin|Generic\p.bin') "one-at-a-time targets (got $($t -join '|'))"
+    foreach ($e in $lib) { Check ((Sha (CopyPath $fy $e)) -eq $e.hash) "copy of $($e.path) holds its own bytes" }
+}
+
+$tests['29 CR-16 a literal "a (1).bin" with other bytes is skipped'] = {
+    $fx = New-Fixture @('a.bin') 4096
+    $e0 = Row (Prepare $fx) 'a.bin'
+    $dir = Split-Path -Parent (CopyPath $fx $e0)
+    [IO.File]::WriteAllText((Join-Path $dir 'a (1).bin'), 'someone elses file')
+    Mutate $e0.path 7
+    $e1 = Row (Entries (Scan $fx)) 'a.bin'
+    $c = CopyOne $fx $e1; Check (-not (Errmsg $c)) "copy ok ('$(Errmsg $c)')"
+    $e1 = Row (Library $fx) 'a.bin'
+    Check ((Tgt $e1) -eq 'Generic\a (2).bin' -and $e1.verified -eq $true) "goes to a (2).bin (got $(Tgt $e1))"
+    Check ([IO.File]::ReadAllText((Join-Path $dir 'a (1).bin')) -eq 'someone elses file') 'literal a (1).bin untouched'
+    Check ((Sha (Join-Path $dir 'a.bin')) -eq $e0.hash) 'a.bin untouched'
+}
+
+$tests['30 CR-16 standalone group moves whole to "Name (1)" when one file changed'] = {
+    $fx = New-Fixture @('grp\x.bin','grp\y.bin','open.bin') 4096
+    New-Item -ItemType File (Join-Path $fx.src 'grp\.burrowstandalone') | Out-Null
+    $ents = PrepareAll $fx
+    $g0 = @($ents | Where-Object { $_.group -ne '' })
+    Check ($g0.Count -eq 2) 'two group members'
+    $old = @{}; foreach ($g in $g0) { $old[$g.path] = @{ hash = $g.hash; copy = CopyPath $fx $g; target = $g.target } }
+    Check (@($g0 | Where-Object { $_.target -notlike '*Standalone\grp\*' }).Count -eq 0) 'first backup under Standalone\grp\'
+    Mutate (Join-Path $fx.src 'grp\x.bin') 9
+    $s = Entries (Scan $fx)
+    $g1 = @($s | Where-Object { $_.group -ne '' })
+    $files = @($g1 | ForEach-Object { Copyable $_ })
+    $c = Invoke-Engine @{ cmd = 'copy'; root = $fx.root; sources = @($fx.src); destination = ''; restricted = $false; files = $files }
+    Check (-not (Errmsg $c)) "group copy ok ('$(Errmsg $c)')"
+    $g2 = @(Library $fx | Where-Object { $_.group -ne '' })
+    Check (@($g2 | Where-Object { $_.target -notlike '*Standalone\grp (1)\*' -or $_.verified -ne $true }).Count -eq 0) "all members under Standalone\grp (1)\ and verified ($(@($g2 | % { Tgt $_ }) -join ', '))"
+    foreach ($k in $old.Keys) { Check ((Test-Path -LiteralPath $old[$k].copy) -and (Sha $old[$k].copy) -eq $old[$k].hash) "original group copy of $(Split-Path -Leaf $k) untouched" }
+    foreach ($g in $g2) { Check ((Sha (CopyPath $fx $g)) -eq $g.hash) "new group copy of $(Split-Path -Leaf $g.path) correct" }
+}
+
+$tests['31 CR-16 camera case: clean, new file at the path, copy to a (1), clean again'] = {
+    $fx = New-Fixture @('a.bin','b.bin') 4096
+    $ents = Prepare $fx
+    $oldA = Row $ents 'a.bin'
+    $k = Last (CleanCheck $fx) 'cleancheck'
+    Check ((Last (Clean $fx $k.files) 'cleaned').deleted -eq 2) 'two deleted'
+    Mutate (Join-Path $fx.src 'a.bin') 11
+    $s = Entries (Scan $fx)
+    $new = @($s | Where-Object { (Split-Path -Leaf $_.path) -eq 'a.bin' -and -not $_.removed })[0]
+    $c = CopyOne $fx $new; Check (-not (Errmsg $c)) "copy of new a.bin ok ('$(Errmsg $c)')"
+    $lib = Library $fx
+    $new = @($lib | Where-Object { (Split-Path -Leaf $_.path) -eq 'a.bin' -and -not $_.removed })[0]
+    Check ((Tgt $new) -eq 'Generic\a (1).bin' -and $new.verified -eq $true) "new a.bin copied to a (1).bin (got $(Tgt $new))"
+    $k2 = Last (CleanCheck $fx) 'cleancheck'
+    Check ($k2.ready -eq 1 -and $k2.blockedCount -eq 0) "new a.bin is ready (ready=$($k2.ready) blocked=$($k2.blockedCount))"
+    $r = Clean $fx $k2.files
+    Check ((Last $r 'cleaned').deleted -eq 1 -and -not (Test-Path -LiteralPath $new.path)) "clean deleted the new original ($(Errmsg $r))"
+    Check ((Sha (CopyPath $fx $oldA)) -eq $oldA.hash) 'old copy a.bin intact'
+    Check ((Sha (CopyPath $fx $new)) -eq $new.hash) 'new copy a (1).bin intact'
+    $lib = Library $fx
+    $rem = @($lib | Where-Object { $_.removed })
+    Check ($rem.Count -eq 3) "three removed entries (got $($rem.Count))"
+    Check ($null -ne (Row $lib 'a.bin') -and (Row $lib 'a.bin').removed -eq $true) 'listing has a.bin (removed)'
+    $ret = Row $lib 'a (deleted original).bin'
+    Check ($ret -and $ret.removed -eq $true -and (Tgt $ret) -eq 'Generic\a.bin' -and $ret.hash -eq $oldA.hash) 'listing has the "(deleted original)" entry linked to the old copy'
+}
+
+$tests['32 CR-16 restricted Explicit copy collision goes to Explicit\name (1)'] = {
+    $fx = New-Fixture @('e.bin') 4096
+    $s = Entries (Scan $fx); $e = Row $s 'e.bin'; $e.category = 'Explicit'; $e.reason = 'Explicit'
+    $ed = Edit-Files $fx @($e); Check (-not (Errmsg $ed)) "mark Explicit ok ($(Errmsg $ed))"
+    $e = Row (Entries $ed) 'e.bin'
+    $c = CopyOne $fx $e $true 'Explicit'; Check (-not (Errmsg $c)) "restricted copy ok ('$(Errmsg $c)')"
+    $e = Row (Library $fx) 'e.bin'
+    Check ((Tgt $e) -eq 'Explicit\e.bin') "first target Explicit\e.bin (got $(Tgt $e))"
+    $oldCopy = CopyPath $fx $e; $oldHash = $e.hash
+    Mutate $e.path 13
+    $s = Entries (Scan $fx); $e2 = Row $s 'e.bin'
+    $e2.category = 'Explicit'; $e2.reason = 'Explicit'
+    $ed = Edit-Files $fx @($e2); Check (-not (Errmsg $ed)) "re-mark Explicit ok ($(Errmsg $ed))"
+    $e2 = Row (Entries $ed) 'e.bin'
+    $c = CopyOne $fx $e2 $true 'Explicit'; Check (-not (Errmsg $c)) "second restricted copy ok ('$(Errmsg $c)')"
+    $e2 = Row (Library $fx) 'e.bin'
+    Check ((Tgt $e2) -eq 'Explicit\e (1).bin' -and $e2.verified -eq $true) "second target Explicit\e (1).bin (got $(Tgt $e2))"
+    Check ((Sha $oldCopy) -eq $oldHash) 'old Explicit copy intact'
+}
+
+$tests['33 CR-17 a file where a parent folder is needed moves the whole group to "Name (1)"'] = {
+    $fx = New-Fixture @('grp\keep.bin','grp\sub') 4096
+    New-Item -ItemType File (Join-Path $fx.src 'grp\.burrowstandalone') | Out-Null
+    $ents = PrepareAll $fx
+    $g0 = @($ents | Where-Object { $_.group -ne '' })
+    Check ($g0.Count -eq 2) 'two group members'
+    $oldSub = Row $g0 'sub'; $oldKeep = Row $g0 'keep.bin'
+    Check ((Tgt $oldSub) -eq 'Standalone\grp\sub') "first backup has a FILE Standalone\grp\sub (got $(Tgt $oldSub))"
+    # Replace the file "sub" with a folder "sub" holding x.bin (.bin, not .txt, so it is not held for Review).
+    Remove-Item -LiteralPath (Join-Path $fx.src 'grp\sub') -Force
+    New-Item -ItemType Directory (Join-Path $fx.src 'grp\sub') | Out-Null
+    Mutate (Join-Path $fx.src 'grp\sub\x.bin') 21
+    $g1 = @((Entries (Scan $fx)) | Where-Object { $_.group -ne '' -and -not $_.removed })
+    Check ($g1.Count -eq 2) "group is keep.bin + sub\x.bin (got $($g1.Count))"
+    $c = Invoke-Engine @{ cmd = 'copy'; root = $fx.root; sources = @($fx.src); destination = ''; restricted = $false; files = @($g1 | ForEach-Object { Copyable $_ }) }
+    Check (-not (Errmsg $c)) "group copy ok ('$(Errmsg $c)')"
+    $g2 = @(Library $fx | Where-Object { $_.group -ne '' -and -not $_.removed })
+    Check ($g2.Count -eq 2 -and @($g2 | Where-Object { $_.target -notlike '*Standalone\grp (1)\*' -or $_.verified -ne $true }).Count -eq 0) "all members under Standalone\grp (1)\ verified ($(@($g2 | % { Tgt $_ }) -join ', '))"
+    Check ($null -ne (Row $g2 'keep.bin') -and $null -ne (Row $g2 'x.bin')) 'keep.bin and sub\x.bin both moved'
+    $oldSubPath = CopyPath $fx $oldSub
+    Check ((Test-Path -LiteralPath $oldSubPath -PathType Leaf) -and (Sha $oldSubPath) -eq $oldSub.hash) 'old Standalone\grp\sub file untouched'
+    Check ((Sha (CopyPath $fx $oldKeep)) -eq $oldKeep.hash) 'old Standalone\grp\keep.bin untouched'
+    foreach ($g in $g2) { Check ((Sha (CopyPath $fx $g)) -eq $g.hash) "new copy of $(Split-Path -Leaf $g.path) correct" }
+}
+
+$tests['33b CR-17 non-group: a FILE at Backup\Generic\x blocks placement Generic\x\p.bin'] = {
+    $fx = New-Fixture @('p.bin') 4096
+    $s = Entries (Scan $fx); $e = Row $s 'p.bin'
+    New-Item -ItemType Directory -Force (Join-Path $fx.root '.bitburrow\Backup\Generic') | Out-Null
+    [IO.File]::WriteAllText((Join-Path $fx.root '.bitburrow\Backup\Generic\x'), 'a file where a folder is needed')
+    $r = Invoke-Engine @{ cmd = 'copy'; root = $fx.root; sources = @($fx.src); destination = ''; restricted = $false; files = @(@{ path = $e.path; hash = $e.hash; placement = 'Generic\x' }) } -TimeoutSec 30
+    $m = Errmsg $r
+    Write-Host "    info copy with a file in the way: error='$m' timedOut=$($r.timedOut)"
+    $lib = Row (Library $fx) 'p.bin'
+    Check ($r.timedOut -ne $true) 'engine does not hang'
+    Check ((Get-Content -LiteralPath (Join-Path $fx.root '.bitburrow\Backup\Generic\x') -Raw) -eq 'a file where a folder is needed') 'the blocking file is untouched'
+    if (-not $m) { Check ($lib.verified -eq $true -and (Tgt $lib) -ne 'Generic\x' -and (Sha (CopyPath $fx $lib)) -eq $lib.hash) "copy landed somewhere valid (got $(Tgt $lib))" }
+    else { Check ($lib.verified -ne $true) 'refused copy leaves the entry unverified' }
+}
+
+$tests['34 CR-18 restored original takes over the decisions of its dropped removed entry'] = {
+    $fx = New-Fixture @('a.bin') 4096
+    $s = Entries (Scan $fx); $e = Row $s 'a.bin'
+    $e.alias = 'renamed.bin'; $e.collections = @('Trip'); $e.tags = 'beach'
+    $ed = Edit-Files $fx @($e); Check (-not (Errmsg $ed)) "edit ok ('$(Errmsg $ed)')"
+    $ents = Entries $ed
+    $c = CopyAll $fx $ents; Check (-not (Errmsg $c)) "copy ok ('$(Errmsg $c)')"
+    $e0 = Row (Library $fx) 'renamed.bin'
+    if (-not $e0) { $e0 = Row (Library $fx) 'a.bin' }
+    Check ($e0.alias -eq 'renamed.bin' -and (Tgt $e0) -eq 'Generic\renamed.bin') "backed up under the alias (alias=$($e0.alias) target=$(Tgt $e0))"
+    $k = Last (CleanCheck $fx) 'cleancheck'
+    Check ((Last (Clean $fx $k.files) 'cleaned').deleted -eq 1) 'cleaned'
+    [IO.File]::WriteAllBytes($e0.path, [IO.File]::ReadAllBytes((CopyPath $fx $e0)))
+    $s2 = @(Entries (Scan $fx))
+    $as = @($s2 | Where-Object { (Split-Path -Leaf $_.path) -eq 'a.bin' })
+    Check ($s2.Count -eq 1 -and $as.Count -eq 1 -and $as[0].removed -eq $false) "single a.bin entry, not removed (entries=$($s2.Count))"
+    $a = $as[0]
+    Check ($a.alias -eq 'renamed.bin') "alias kept (got '$($a.alias)')"
+    Check ((@($a.collections) -join ',') -eq 'Trip') "collections kept (got '$(@($a.collections) -join ',')')"
+    Check ($a.tags -eq 'beach') "tags kept (got '$($a.tags)')"
+    Check ((Tgt $a) -eq 'Generic\renamed.bin' -and $a.verified -eq $true) "target still the old copy (got $(Tgt $a))"
+    Check ((Sha (CopyPath $fx $a)) -eq $a.hash) 'copy intact'
+    $lib = @(Library $fx)
+    Check ($lib.Count -eq 1 -and $lib[0].alias -eq 'renamed.bin' -and $lib[0].removed -eq $false) 'load shows the same'
+}
+
 # ---------------------------------------------------------------- run
 foreach ($name in $tests.Keys) {
     Begin $name
