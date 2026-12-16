@@ -56,6 +56,8 @@ struct Desktop {
     preview_width: f32,
     /// The "What is BitBurrow?" help modal (F1).
     help: bool,
+    /// Step, timing and play state of the help modal's animated tour.
+    tour: screens::help::Tour,
     /// The watcher found files that need review; shown as a banner instead of stealing focus.
     review_banner: bool,
     /// Files the last scan couldn't read (engine "errors" count).
@@ -1430,5 +1432,205 @@ mod tests {
     fn files_in_forward_slash_source_does_not_match() {
         // documents current behaviour: only backslashes are understood
         assert_eq!(desk(&["C:\\Photos\\a.jpg"]).files_in("C:/Photos"), 0);
+    }
+
+    mod tour {
+        use crate::screens::help::Tour;
+        const NI: f64 = f64::NEG_INFINITY;
+        fn on(t: &Tour) -> [bool; 4] {
+            [t.stages[0].0, t.stages[1].0, t.stages[2].0, t.stages[3].0]
+        }
+        #[test]
+        fn default_is_step_one_playing_all_off() {
+            let t = Tour::default();
+            assert_eq!(t.step, 1);
+            assert!(t.playing);
+            assert!(!t.opened);
+            assert_eq!(t.stages, [(false, NI); 4]);
+        }
+        #[test]
+        fn duration_per_step() {
+            assert_eq!(Tour::duration(5), 6.5);
+            assert_eq!(Tour::duration(4), 4.2);
+            for s in [1, 2, 3] {
+                assert_eq!(Tour::duration(s), 3.4);
+            }
+        }
+        #[test]
+        fn show_turns_on_stages_up_to_n() {
+            let mut t = Tour::default();
+            for (n, exp) in [
+                (1, [false; 4]),
+                (2, [true, false, false, false]),
+                (3, [true, true, false, false]),
+                (5, [true; 4]),
+            ] {
+                t.show(n, 1.);
+                assert_eq!(on(&t), exp, "step {n}");
+                assert_eq!(t.step, n);
+            }
+        }
+        #[test]
+        fn show_clamps_out_of_range() {
+            let mut t = Tour::default();
+            t.show(0, 1.);
+            assert_eq!(t.step, 1);
+            t.show(99, 2.);
+            assert_eq!(t.step, 5);
+            assert_eq!(on(&t), [true; 4]);
+        }
+        #[test]
+        fn show_sets_since() {
+            let mut t = Tour::default();
+            t.show(3, 7.5);
+            assert_eq!(t.since, 7.5);
+        }
+        #[test]
+        fn show_keeps_timestamp_when_stage_does_not_flip() {
+            let mut t = Tour::default();
+            t.show(2, 1.);
+            t.show(3, 5.);
+            assert_eq!(t.stages[0], (true, 1.));
+            assert_eq!(t.stages[1], (true, 5.));
+            assert_eq!(t.stages[2], (false, NI));
+        }
+        #[test]
+        fn show_going_back_turns_stages_off_with_now() {
+            let mut t = Tour::default();
+            t.show(4, 1.);
+            t.show(2, 9.);
+            assert_eq!(t.stages[0], (true, 1.));
+            assert_eq!(t.stages[1], (false, 9.));
+            assert_eq!(t.stages[2], (false, 9.));
+        }
+        #[test]
+        fn pick_other_step_just_shows_it() {
+            let mut t = Tour::default();
+            t.show(2, 1.);
+            t.pick(4, 3.);
+            assert_eq!(t.step, 4);
+            assert_eq!(t.stages[0], (true, 1.));
+            assert_eq!(t.stages[2], (true, 3.));
+        }
+        #[test]
+        fn pick_current_step_restarts_stages() {
+            let mut t = Tour::default();
+            t.show(3, 1.);
+            t.pick(3, 10.);
+            assert_eq!(t.step, 3);
+            assert_eq!(t.since, 10.);
+            assert_eq!(on(&t), [true, true, false, false]);
+            assert_eq!(t.stages[0], (true, 10.));
+            assert_eq!(t.stages[1], (true, 10.));
+        }
+        #[test]
+        fn pick_current_step_one_stays_one() {
+            let mut t = Tour::default();
+            t.pick(1, 2.);
+            assert_eq!(t.step, 1);
+            assert_eq!(on(&t), [false; 4]);
+        }
+        #[test]
+        fn tick_does_not_advance_before_duration() {
+            let mut t = Tour::default();
+            t.show(1, 0.);
+            t.tick(3.39);
+            assert_eq!(t.step, 1);
+        }
+        #[test]
+        fn tick_advances_at_duration() {
+            let mut t = Tour::default();
+            t.show(1, 0.);
+            t.tick(3.4);
+            assert_eq!(t.step, 2);
+            assert_eq!(t.since, 3.4);
+        }
+        #[test]
+        fn tick_uses_longer_duration_for_steps_4_and_5() {
+            let mut t = Tour::default();
+            t.show(4, 0.);
+            t.tick(4.1);
+            assert_eq!(t.step, 4);
+            t.tick(4.2);
+            assert_eq!(t.step, 5);
+            t.tick(4.2 + 6.4);
+            assert_eq!(t.step, 5);
+            t.tick(4.2 + 6.6);
+            assert_eq!(t.step, 1);
+        }
+        #[test]
+        fn tick_wraps_five_to_one_and_clears_stages() {
+            let mut t = Tour::default();
+            t.show(5, 0.);
+            t.tick(6.5);
+            assert_eq!(t.step, 1);
+            assert_eq!(on(&t), [false; 4]);
+            assert_eq!(t.stages[3], (false, 6.5));
+        }
+        #[test]
+        fn tick_paused_never_advances() {
+            let mut t = Tour::default();
+            t.playing = false;
+            t.show(1, 0.);
+            t.tick(1000.);
+            assert_eq!(t.step, 1);
+        }
+        #[test]
+        fn tick_advances_only_one_step_per_call() {
+            let mut t = Tour::default();
+            t.show(1, 0.);
+            t.tick(1000.);
+            assert_eq!(t.step, 2);
+        }
+        #[test]
+        fn stage_never_on_is_zero() {
+            let t = Tour::default();
+            assert_eq!(t.stage(2, 0., 0., 1.), 0.);
+            assert_eq!(t.stage(5, 100., 0.3, 1.), 0.);
+        }
+        #[test]
+        fn stage_eases_in_with_delay() {
+            let mut t = Tour::default();
+            t.show(2, 10.);
+            assert_eq!(t.stage(2, 10., 0.5, 1.), 0.);
+            assert_eq!(t.stage(2, 10.5, 0.5, 1.), 0.);
+            assert!((t.stage(2, 11., 0.5, 1.) - 0.5).abs() < 1e-6); // smoothstep(0.5)
+            assert_eq!(t.stage(2, 11.5, 0.5, 1.), 1.);
+            assert_eq!(t.stage(2, 500., 0.5, 1.), 1.);
+        }
+        #[test]
+        fn stage_is_smoothstep_not_linear() {
+            let mut t = Tour::default();
+            t.show(2, 0.);
+            let v = t.stage(2, 0.25, 0., 1.);
+            assert!((v - 0.15625).abs() < 1e-6, "{v}");
+        }
+        #[test]
+        fn stage_fades_out_when_turned_off() {
+            let mut t = Tour::default();
+            t.show(2, 0.);
+            t.show(1, 10.);
+            assert_eq!(t.stage(2, 10., 0., 1.), 1.);
+            assert!((t.stage(2, 10.5, 0., 1.) - 0.5).abs() < 1e-6);
+            assert_eq!(t.stage(2, 11., 0., 1.), 0.);
+        }
+        #[test]
+        fn stage_output_always_within_unit_range() {
+            let mut t = Tour::default();
+            t.show(3, 2.);
+            t.show(1, 4.);
+            for k in 2..=5 {
+                for i in -20..200 {
+                    let v = t.stage(k, i as f64 * 0.1, 0.2, 0.7);
+                    assert!((0. ..=1.).contains(&v), "k={k} i={i} v={v}");
+                }
+            }
+        }
+        #[test]
+        fn stage_k_out_of_range_is_clamped_not_panicking() {
+            let t = Tour::default();
+            let _ = t.stage(0, 0., 0., 1.);
+            let _ = t.stage(9, 0., 0., 1.);
+        }
     }
 }
