@@ -135,6 +135,19 @@ sealed class Backup : IDisposable
         } catch {catalog.Dispose();throw;}
     }
 
+    /// Walk-only: Plan() for `from` without opening a catalog, so a quick check never holds
+    /// the destination's session lock while it lists folders.
+    internal Backup(string from, CancellationToken token, IEnumerable<string> legacyTargets=null)
+    {
+        source=Root(from);
+        if (legacyTargets!=null) legacy.UnionWith(legacyTargets);
+        destination="";
+        prefix="";
+        cancel=token;
+        report=item=>{};
+        progress=path=>{};
+    }
+
     static void RejectLink(string path)
     {
         if ((File.GetAttributes(path) & FileAttributes.ReparsePoint)!=0)
@@ -156,41 +169,23 @@ sealed class Backup : IDisposable
     internal Action<int,int> Progress;
     internal Action<Item> FolderFound;
 
+    /// Folders (with a trailing slash) to leave out of the walk entirely, such as another
+    /// burrow's sources. A folder that holds its own .bitburrow is always left out.
+    internal readonly HashSet<string> Skip=new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+    /// A folder that is the root of another burrow (BitBurrow's own data folder sits inside it).
+    internal static bool IsBurrow(string folder)
+    {
+        return Directory.Exists(Path.Combine(folder,".bitburrow")) || Directory.Exists(Path.Combine(folder,".stillport"));
+    }
+
     // Keep folder entries in traversal order, including empty directories.
     // Count the same files that will be processed, without a second directory walk.
     public void Run()
     {
         if (Progress!=null) Progress(0,-1);
-        var plan=new List<string>();
-        var todo=new Stack<string>();
-        todo.Push(source);
-        int total=0,done=0;
-        while (todo.Count>0) {
-            Checkpoint();
-            string folder=todo.Pop();
-            if (!folder.EndsWith("\\")) {plan.Add(folder);total++;continue;}
-            if (folder!=source) plan.Add(folder);
-            var dirs=new List<string>();
-            var files=new List<string>();
-            try {
-                RejectLink(folder);
-                if (UseFolderMarkers && File.Exists(Path.Combine(folder,".burrowignore"))) continue;
-                foreach (string path in Directory.EnumerateFileSystemEntries(folder)) {
-                    Checkpoint();
-                    try {
-                        if (UseFolderMarkers && new[]{".burrowstandalone",".burrowignore"}.Contains(Path.GetFileName(path),StringComparer.OrdinalIgnoreCase)) continue;
-                        if (legacy.Contains(path) || DriveSetup.Reserved(Path.GetFileName(path))) continue;
-                        RejectLink(path);
-                        if (Directory.Exists(path)) dirs.Add(WithSlash(path));
-                        else files.Add(path);
-                    } catch (OperationCanceledException) {throw;}
-                      catch (Exception ex) {Error(path,ex);}
-                }
-            } catch (OperationCanceledException) {throw;}
-              catch (Exception ex) {Error(folder,ex);}
-            for(int i=files.Count-1;i>=0;i--) todo.Push(files[i]);
-            for(int i=dirs.Count-1;i>=0;i--) todo.Push(dirs[i]);
-        }
+        var plan=Plan();
+        int total=plan.Count(p=>!p.EndsWith("\\")),done=0;
         if (Progress!=null) Progress(0,total);
         foreach (string path in plan) {
             Checkpoint();
@@ -210,6 +205,46 @@ sealed class Backup : IDisposable
               catch (Exception ex) {Error(path,ex);}
             if (Progress!=null) Progress(++done,total);
         }
+    }
+
+    /// The walk Run would process: folders end with a slash, files don't. Nested burrows,
+    /// Skip folders, reserved names and (with folder markers) ignored folders are left out.
+    internal List<string> Plan()
+    {
+        var plan=new List<string>();
+        var todo=new Stack<string>();
+        todo.Push(source);
+        while (todo.Count>0) {
+            Checkpoint();
+            string folder=todo.Pop();
+            if (!folder.EndsWith("\\")) {plan.Add(folder);continue;}
+            if (folder!=source) plan.Add(folder);
+            var dirs=new List<string>();
+            var files=new List<string>();
+            try {
+                RejectLink(folder);
+                if (UseFolderMarkers && File.Exists(Path.Combine(folder,".burrowignore"))) continue;
+                foreach (string path in Directory.EnumerateFileSystemEntries(folder)) {
+                    Checkpoint();
+                    try {
+                        if (UseFolderMarkers && new[]{".burrowstandalone",".burrowignore"}.Contains(Path.GetFileName(path),StringComparer.OrdinalIgnoreCase)) continue;
+                        if (legacy.Contains(path) || DriveSetup.Reserved(Path.GetFileName(path))) continue;
+                        RejectLink(path);
+                        if (Directory.Exists(path)) {
+                            // Another burrow (or one of its sources) is that burrow's business.
+                            if (Skip.Contains(WithSlash(path)) || IsBurrow(path)) continue;
+                            dirs.Add(WithSlash(path));
+                        }
+                        else files.Add(path);
+                    } catch (OperationCanceledException) {throw;}
+                      catch (Exception ex) {Error(path,ex);}
+                }
+            } catch (OperationCanceledException) {throw;}
+              catch (Exception ex) {Error(folder,ex);}
+            for(int i=files.Count-1;i>=0;i--) todo.Push(files[i]);
+            for(int i=dirs.Count-1;i>=0;i--) todo.Push(dirs[i]);
+        }
+        return plan;
     }
 
     internal ScanControl Controls;
@@ -451,6 +486,6 @@ sealed class Backup : IDisposable
         } finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
-    public void Dispose() { catalog.Dispose(); }
+    public void Dispose() { if (catalog!=null) catalog.Dispose(); }
 }
 

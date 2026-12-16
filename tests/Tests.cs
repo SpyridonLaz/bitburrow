@@ -560,6 +560,50 @@ class Tests
         }
     }
 
+    static void PlanTests()
+    {
+        string top=Backup.Root(Directory.CreateDirectory(Path.Combine(root,"plan top")).FullName);
+        Func<string,string> dir=n=>Backup.Root(Directory.CreateDirectory(Path.Combine(top,n)).FullName);
+        string photos=dir("Photos"),photos2=dir("Photos2"),skipped=dir("Skipme"),nested=dir("Nested"),plain=dir("Plain");
+        Directory.CreateDirectory(Path.Combine(nested,".bitburrow"));
+        File.WriteAllText(Path.Combine(nested,"inner.txt"),"x");
+        File.WriteAllText(Path.Combine(photos,"a.txt"),"a");
+        File.WriteAllText(Path.Combine(photos2,"b.txt"),"b");
+        File.WriteAllText(Path.Combine(skipped,"c.txt"),"c");
+        File.WriteAllText(Path.Combine(plain,"d.txt"),"d");
+        File.WriteAllText(Path.Combine(top,"top.txt"),"t");
+        Check(Backup.IsBurrow(nested) && !Backup.IsBurrow(plain),"IsBurrow detects a folder holding .bitburrow");
+        string old=Backup.Root(Directory.CreateDirectory(Path.Combine(root,"plan old")).FullName);
+        Directory.CreateDirectory(Path.Combine(old,".stillport"));
+        Check(Backup.IsBurrow(old),"IsBurrow detects a folder holding .stillport");
+        string repo=Backup.Root(Directory.CreateDirectory(Path.Combine(root,"plan repo")).FullName);
+        List<string> files;
+        using (var b=new Backup(top,repo,none,x=>{},x=>{},s=>{})) {
+            b.Skip.Add(skipped);
+            b.Skip.Add(photos.ToUpperInvariant());
+            files=b.Plan().Where(p=>!p.EndsWith("\\")).Select(Path.GetFileName).OrderBy(x=>x).ToList();
+            var all=b.Plan();
+            Check(!all.Any(p=>p.StartsWith(nested,StringComparison.OrdinalIgnoreCase)),"plan leaves out a nested burrow entirely");
+            Check(!all.Any(p=>p.StartsWith(skipped,StringComparison.OrdinalIgnoreCase)),"plan leaves out a Skip folder entirely");
+            Check(all.Contains(photos2) && files.Contains("b.txt"),"plan keeps a sibling sharing a prefix with a Skip folder");
+            Check(!files.Contains("a.txt"),"plan skip match ignores case");
+            Check(files.SequenceEqual(new[]{"b.txt","d.txt","top.txt"}),"plan lists the remaining files");
+        }
+        // The scan root itself is never left out, even when it holds .bitburrow (back up here).
+        string here=Backup.Root(Directory.CreateDirectory(Path.Combine(root,"plan here")).FullName);
+        DriveSetup.Initialize(here);
+        File.WriteAllText(Path.Combine(here,"h.txt"),"h");
+        using (var b=new Backup(here,here,none,x=>{},x=>{},s=>{}))
+            Check(b.Plan().Any(p=>Path.GetFileName(p)=="h.txt"),"plan still walks a root that holds its own .bitburrow");
+        var reported=new List<string>();
+        using (var b=new Backup(top,repo,none,x=>{},x=>reported.Add(x.Name),s=>{})) {
+            b.ScanOnly=true;
+            b.Skip.Add(skipped);
+            b.Run();
+        }
+        Check(reported.OrderBy(x=>x).SequenceEqual(new[]{"a.txt","b.txt","d.txt","top.txt"}),"run reports the planned files only");
+    }
+
     static void ScheduleTests()
     {
         string config=Path.Combine(root,"schedule.xml");
@@ -1155,6 +1199,7 @@ class Tests
             ScheduleTests();
             GroupStatsTests();
             WatchTests();
+            PlanTests();
             System.Threading.Tasks.Task.Run((Action)Media).GetAwaiter().GetResult();
             return 0;
         } catch (Exception ex) { Console.WriteLine(ex); return 1; }
