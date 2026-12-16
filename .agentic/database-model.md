@@ -13,7 +13,9 @@ Tables are created in code (no migration files):
 | `registry` | `src/Catalog.cs:160` | File identity (GUIDs + Windows file-handle evidence) |
 | `captures`, `journal`, `edits` | `src/Catalog.cs:163–165` | Version captures, operation journal, virtual edits (undo/redo) |
 | `landscapes` | `src/Archive.cs:41` | Manual landscape tags |
-| `relocations` | `src/TrialMigration.cs:24` | Trial-migration records (test runner only) |
-| `desktop_files`, `desktop_folders`, `desktop_private`, `desktop_decisions` | `desktop/Engine.cs:368–371` | Data used by the 0.3 egui desktop: collected files, folders, Explicit isolation, review decisions |
+| `relocations` | `src/TrialMigration.cs:24` | Trial-migration records (`#if TEST`, never in the shipped engine) |
+| `desktop_files`, `desktop_folders`, `desktop_private`, `desktop_decisions` | `desktop/Engine.cs:369–372` | Data used by the egui desktop: collected files (path + JSON payload of `Entry`, Engine.cs:13-19), user folders, hashes of Explicit files, manual decisions by identity + hash |
+
+⚠ `src/Backup.cs:375` queries a `routed` name that no `CREATE TABLE` defines — check whether it is a view or alias before relying on it.
 
 ⚠ TBD: column-level detail — read the `CREATE TABLE` statements at the lines above when needed rather than copying them here.

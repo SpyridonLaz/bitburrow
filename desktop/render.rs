@@ -31,8 +31,22 @@ pub fn run() {
         ("dashboard", 1210, 830),
         ("collect", 991, 796),
         ("builder", 1210, 830),
+        ("help-1", 1210, 830),
+        ("help-2", 1210, 830),
+        ("help-3", 1210, 830),
+        ("help-4", 1210, 830),
+        ("help-5", 1210, 830),
     ] {
-        app.collect = name != "dashboard";
+        // Help shots: the modal over the dashboard, tour paused on step N and settled.
+        let help = name.strip_prefix("help-").and_then(|n| n.parse::<u8>().ok());
+        app.help = help.is_some();
+        if let Some(n) = help {
+            app.builder = None;
+            app.tour.playing = false;
+            app.tour.opened = true;
+            app.tour.show(n, 0.);
+        }
+        app.collect = name != "dashboard" && help.is_none();
         if name == "builder" {
             let mut b = Builder::default();
             b.browse(&app.files, "Default");
@@ -42,6 +56,7 @@ pub fn run() {
             let mut out = ctx.run_ui(
                 RawInput {
                     screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(w as f32, h as f32))),
+                    time: help.map(|_| 30. + pass as f64),
                     ..Default::default()
                 },
                 |ui| app.draw(ui),

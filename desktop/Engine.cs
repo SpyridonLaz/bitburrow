@@ -20,6 +20,8 @@ static class Engine {
     public sealed class Request {
         public string cmd="", root="", path="", destination="", hash="";
         public string[] sources=new string[0], paths=new string[0], folders=new string[0];
+        // exclude: other burrows' roots and sources. drop: folders whose items leave the list.
+        public string[] exclude=new string[0], drop=new string[0];
         public Entry[] files=new Entry[0];
         public bool restricted=false,enable=false;
     }
@@ -64,6 +66,32 @@ static class Engine {
     static string[] Roots(Request r){
         var paths=(r.sources.Length==0?new[]{root}:r.sources).Select(Backup.Root).Distinct(cmp).OrderBy(s=>s.Length).ToArray();
         return paths.Where(x=>!paths.Any(p=>p.Length<x.Length&&x.StartsWith(p,StringComparison.OrdinalIgnoreCase))).ToArray();
+    }
+    static string Slash(string path){ return Path.GetFullPath(path).TrimEnd('\\')+"\\"; }
+    // The folder itself or anything below it, case-insensitive, never a sibling with the same prefix.
+    static bool Under(string path,string folder){
+        string f=folder.TrimEnd('\\');
+        return cmp.Equals(path.TrimEnd('\\'),f)||path.StartsWith(f+"\\",StringComparison.OrdinalIgnoreCase);
+    }
+    // Folders inside this burrow's sources that belong to another burrow (its root or one of its
+    // sources). A folder that is one of our own sources, or contains one, stays ours.
+    static string[] Skips(Request r,string[] roots){
+        var result=new List<string>();
+        foreach(var raw in r.exclude){
+            string dir;
+            try{dir=Slash(raw);}catch(Exception){continue;}
+            if(roots.Any(p=>Under(p,dir)))continue;
+            if(roots.Any(p=>Under(dir,p)))result.Add(dir);
+        }
+        return result.Distinct(cmp).ToArray();
+    }
+    static void Tables(Catalog c){
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_files(path TEXT PRIMARY KEY COLLATE NOCASE,payload TEXT NOT NULL)");
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_folders(name TEXT PRIMARY KEY COLLATE NOCASE)");
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_private(hash TEXT PRIMARY KEY)");
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_decisions(identity TEXT,hash TEXT,payload TEXT NOT NULL,PRIMARY KEY(identity,hash))");
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_rejected(path TEXT PRIMARY KEY COLLATE NOCASE)");
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_cleanup(path TEXT,hash TEXT,target TEXT,utc TEXT,result TEXT)");
     }
     static Entry Find(string path){
         var row=db.Query("SELECT payload FROM desktop_files WHERE path=?",path).FirstOrDefault();
@@ -125,6 +153,8 @@ static class Engine {
         var previous=db.Query("SELECT payload FROM desktop_files").Select(x=>json.Deserialize<Entry>(x[0])).ToDictionary(f=>f.path,cmp);
         var all=new Dictionary<string,Entry>(cmp);
         var roots=Roots(r);
+        var others=Skips(r,roots);
+        var rejected=new HashSet<string>(cmp);
         using(var scanner=new Scanner(stop.Token,5)){
             scanner.Controls=control;
             foreach(string source in roots){
@@ -133,13 +163,13 @@ static class Engine {
                     if(Group(f.Source,source)=="")scanner.Inspect(f);
                     else f.Route="Standalone";
                 },item=>{
-                    if(item.Status=="Error"){errors++;return;}
-                    if(item.Status=="Skipped"){skips++;return;}
-                    if(String.IsNullOrEmpty(item.Hash)){errors++;return;}
+                    if(item.Status=="Error"){errors++;rejected.Add(item.Source);return;}
+                    if(item.Status=="Skipped"){skips++;rejected.Add(item.Source);return;}
+                    if(String.IsNullOrEmpty(item.Hash)){errors++;rejected.Add(item.Source);return;}
                     string category=item.Route=="Files"?Scanner.Category(item.Source):item.Route;
                     bool hidden=category=="Explicit"||item.Reason.IndexOf("explicit",StringComparison.OrdinalIgnoreCase)>=0;
                     var record=db.Query("SELECT identity,modified FROM registry WHERE location=?",DriveSetup.Encode(root,item.Source)).FirstOrDefault();
-                    if(record==null){errors++;return;}
+                    if(record==null){errors++;rejected.Add(item.Source);return;}
                     var f=new Entry{path=item.Source,root=source,hash=item.Hash,identity=record[0],bytes=item.Bytes,
                         year=record[1].Substring(0,4),group=Group(item.Source,source),tags=item.Tags??"",reason=item.Reason??"",
                         category=hidden?"Explicit":item.Status=="Review"?"Review":category,
@@ -163,6 +193,7 @@ static class Engine {
                     all[f.path]=f;
                 },path=>{})){
                     engine.ScanOnly=true;engine.UseFolderMarkers=true;engine.Controls=control;
+                    engine.Skip.UnionWith(others);
                     engine.FileStarted=path=>{
                         Entry prior;
                         var name=previous.TryGetValue(path,out prior)&&prior.category!="Explicit"&&prior.group==""?Path.GetFileName(path):"Checking file…";
@@ -174,9 +205,10 @@ static class Engine {
                 }
             }
         }
-        // Removing a source stops watching it without erasing its collected items.
+        // Items outside every source stay listed (with their decisions) unless the user dropped
+        // their folder; dropped items' decisions stay in desktop_decisions for a later re-add.
         foreach(var f in previous.Values)
-            if(!roots.Any(p=>f.path.StartsWith(p,StringComparison.OrdinalIgnoreCase)))all[f.path]=f;
+            if(!roots.Any(p=>Under(f.path,p))&&!r.drop.Any(d=>Under(f.path,d)))all[f.path]=f;
             // An original deleted by source cleanup stays listed through its verified copy.
             else if(f.removed&&!all.ContainsKey(f.path)&&!File.Exists(f.path))all[f.path]=f;
         IsolateMatches(all.Values);
@@ -185,6 +217,9 @@ static class Engine {
             else foreach(var f in group){f.category="Standalone";f.collections.Clear();f.alias="";f.placement="";}
         }
         db.Transaction(()=>{
+            // Files this scan couldn't take, so the minute check doesn't report them as new each time.
+            db.Query("DELETE FROM desktop_rejected");
+            foreach(var path in rejected)db.Query("INSERT OR IGNORE INTO desktop_rejected VALUES(?)",path);
             db.Query("DELETE FROM desktop_files");
             foreach(var f in all.Values){
                 Store(f);
@@ -346,10 +381,6 @@ static class Engine {
         return label=="Protected file"&&m.IndexOf('\\')>=0?"File busy or unreadable.":m;
     }
     static string Label(Entry f){ return f.category=="Explicit"||f.group!=""?"Protected file":Path.GetFileName(f.path); }
-    static bool Under(string path,string folder){
-        folder=folder.TrimEnd('\\')+"\\";
-        return path.StartsWith(folder,StringComparison.OrdinalIgnoreCase);
-    }
     const FileAttributes Special=FileAttributes.ReparsePoint|FileAttributes.SparseFile|FileAttributes.Encrypted|FileAttributes.System;
     // Reads identity, length and SHA-256 from one handle, so the checked bytes are the bytes on disk.
     static bool Same(FileStream s,string identity,long bytes,string hash){
@@ -485,6 +516,125 @@ static class Engine {
         Send(new{kind="cleaned",deleted,bytes=freed,total=plan.ready.Count,stopped=stopped??""});
         SendLibrary();
     }
+    // Cheap check for the once-a-minute timer: walks the sources with the scan's own rules and
+    // counts files the catalog doesn't list yet. Reads nothing but folder listings.
+    // The catalog (and its session lock) is held only while reading the known paths, never during
+    // the walk, so other tasks can start meanwhile. Files the last scan rejected count as known.
+    static void Probe(Request r){
+        var known=new HashSet<string>(cmp);
+        // Legacy 2.x targets outside .bitburrow\Backup, which the scan skips when a source holds the root.
+        var legacy=new List<string>();
+        using(var catalog=new Catalog(root)){
+            Tables(catalog);
+            foreach(var row in catalog.Query("SELECT path FROM desktop_files"))known.Add(row[0]);
+            foreach(var row in catalog.Query("SELECT path FROM desktop_rejected"))known.Add(row[0]);
+            if(DriveSetup.Id(root)!="")
+                foreach(var row in catalog.Query(@"SELECT target FROM items WHERE target<>'' AND target NOT LIKE ?",DriveSetup.Output+@"\%"))
+                    legacy.Add(Path.Combine(root,row[0]));
+        }
+        var roots=Roots(r);
+        var others=Skips(r,roots);
+        int found=0;
+        foreach(string source in roots)
+            using(var walk=new Backup(source,stop.Token,source.StartsWith(root,StringComparison.OrdinalIgnoreCase)?legacy:null)){
+                walk.UseFolderMarkers=true;
+                walk.Skip.UnionWith(others);
+                found+=walk.Plan().Count(p=>!p.EndsWith("\\")&&!known.Contains(p));
+            }
+        Send(new{kind="probe",found});
+    }
+    // Stop tracking folders: one inside a source gets a .burrowignore marker so later scans skip it;
+    // one outside every source (left over from a removed source) only leaves the list.
+    static void Untrack(Request r){
+        var roots=Roots(r);
+        foreach(var raw in r.paths){
+            string dir=Slash(raw);
+            if(roots.Any(p=>cmp.Equals(p,dir)))throw new IOException("This folder is a source. Remove the source instead.");
+            if(!roots.Any(p=>Under(dir,p)))continue;
+            dir=OutsideInstall(Backup.Root(dir));
+            string marker=Path.Combine(dir,".burrowignore");
+            if(!File.Exists(marker))using(File.Open(marker,FileMode.CreateNew,FileAccess.Write)){}
+        }
+        r.drop=r.drop.Concat(r.paths).ToArray();
+        Scan(r);
+    }
+    static readonly string[] StateFiles={"catalog.sqlite","catalog.sqlite-wal","catalog.sqlite-shm","catalog.sqlite-journal","drive.id"};
+    static readonly string[] StateFolders={".snapshots",".manifests","Index"};
+    static bool IsLink(string path){ return (File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0; }
+    static string FreeName(string path){
+        string candidate=path;
+        for(int i=2;File.Exists(candidate)||Directory.Exists(candidate);i++)candidate=path+" ("+i+")";
+        return candidate;
+    }
+    // Deletes a generated folder without following links: a link is removed, never its target.
+    static void RemoveTree(string dir){
+        if(IsLink(dir)){Directory.Delete(dir,false);return;}
+        foreach(var path in Directory.EnumerateFileSystemEntries(dir).ToArray()){
+            var attrs=File.GetAttributes(path);
+            if((attrs&FileAttributes.Directory)!=0){
+                if((attrs&FileAttributes.ReparsePoint)!=0)Directory.Delete(path,false);
+                else RemoveTree(path);
+            }else{
+                if((attrs&FileAttributes.ReadOnly)!=0)File.SetAttributes(path,attrs&~FileAttributes.ReadOnly);
+                File.Delete(path);
+            }
+        }
+        Directory.Delete(dir,false);
+    }
+    // Removes a burrow from the drive and keeps every copy: Backup (with older versions inside it)
+    // moves out of .bitburrow in one rename, then only BitBurrow's own state files are deleted.
+    // Unknown files stay, so .bitburrow itself goes only once it is empty. Sources are never touched.
+    static void Retire(){
+        string state=Path.Combine(root,".bitburrow");
+        if(!Directory.Exists(state)){Send(new{kind="done",kept=""});return;}
+        if(IsLink(state))throw new IOException("The .bitburrow folder is a link. Nothing was changed.");
+        string kept;
+        // Hold the session lock, as every catalog user does, for the whole removal: no other engine
+        // can open the catalog or publish copies meanwhile. The lock file is deleted when it closes.
+        using(new FileStream(Path.Combine(state,"session.lock"),FileMode.OpenOrCreate,FileAccess.ReadWrite,FileShare.None,1,FileOptions.DeleteOnClose)){
+            string catalog=Path.Combine(state,"catalog.sqlite");
+            // Fail before moving anything if another program still has the catalog open.
+            if(File.Exists(catalog))using(new FileStream(catalog,FileMode.Open,FileAccess.ReadWrite,FileShare.None)){}
+            kept=KeepFiles(state);
+            foreach(var name in StateFiles){
+                string path=Path.Combine(state,name);
+                if(File.Exists(path)&&!IsLink(path))File.Delete(path);
+            }
+            foreach(var name in StateFolders){
+                string path=Path.Combine(state,name);
+                if(Directory.Exists(path))RemoveTree(path);
+            }
+            foreach(var path in Directory.EnumerateFiles(state).Where(p=>DriveSetup.Reserved(Path.GetFileName(p))).ToArray())
+                File.Delete(path);
+        }
+        if(!Directory.EnumerateFileSystemEntries(state).Any())Directory.Delete(state,false);
+        Send(new{kind="done",kept});
+    }
+    // Moves .versions into Backup, then Backup out to <root>\BitBurrow files in a single rename.
+    // If that rename fails, .versions goes back, so a failed removal leaves the burrow as it was.
+    static string KeepFiles(string state){
+        string backup=Path.Combine(state,"Backup"),versions=Path.Combine(state,".versions");
+        foreach(var dir in new[]{backup,versions})
+            if(Directory.Exists(dir)&&IsLink(dir))throw new IOException("A backup folder is a link. Nothing was changed.");
+        bool hasBackup=Directory.Exists(backup),hasVersions=Directory.Exists(versions);
+        if(!hasBackup&&!hasVersions)return "";
+        string movedVersions=null;
+        if(hasVersions){
+            if(!hasBackup)Directory.CreateDirectory(backup);
+            movedVersions=FreeName(Path.Combine(backup,"Older versions"));
+            Directory.Move(versions,movedVersions);
+        }
+        string kept=FreeName(Path.Combine(root,"BitBurrow files"));
+        try{Directory.Move(backup,kept);}
+        catch(Exception){
+            if(movedVersions!=null){
+                Directory.Move(movedVersions,versions);
+                if(!hasBackup)Directory.Delete(backup,false);
+            }
+            throw;
+        }
+        return kept;
+    }
     // The Rust window owns this pipe. Closing it disposes the watchers and tray icon.
     static void Watch(Request r){
         var watchers=new List<FileSystemWatcher>();
@@ -492,18 +642,28 @@ static class Engine {
         using(var icon=new Forms.NotifyIcon{Icon=appIcon ?? System.Drawing.SystemIcons.Information,Text="BitBurrow"})
         using(var debounce=new Forms.Timer{Interval=750}){
             int dirty=0;
+            var roots=Roots(r);
+            var others=Skips(r,roots);
             FileSystemEventHandler changed=(s,e)=>{
+                if(e.FullPath!=null&&others.Any(d=>Under(e.FullPath,d)))return;
                 if(e.Name==null||!e.Name.Split('\\').Any(DriveSetup.Reserved))Interlocked.Exchange(ref dirty,1);
             };
-            foreach(var path in Roots(r)){
+            foreach(var path in roots){
                 var w=new FileSystemWatcher(path){IncludeSubdirectories=true,NotifyFilter=NotifyFilters.FileName|NotifyFilters.DirectoryName|NotifyFilters.LastWrite};
                 w.Changed+=changed;w.Created+=changed;w.Deleted+=changed;
                 w.Renamed+=(s,e)=>changed(s,e);
                 w.Error+=(s,e)=>Interlocked.Exchange(ref dirty,1);
                 w.EnableRaisingEvents=true;watchers.Add(w);
             }
-            icon.BalloonTipClicked+=(s,e)=>Send(new{kind="review"});
-            icon.DoubleClick+=(s,e)=>Send(new{kind="review"});
+            // tray: the window is hidden in the tray, so the icon stays until the window is back.
+            // balloon: what clicking the last balloon opens (the review queue, or just the window).
+            bool tray=false,held=false;string balloon="show";
+            icon.BalloonTipClicked+=(s,e)=>Send(new{kind=balloon});
+            icon.MouseClick+=(s,e)=>{if(e.Button==Forms.MouseButtons.Left)Send(new{kind="show"});};
+            var menu=new Forms.ContextMenuStrip();
+            menu.Items.Add("Open BitBurrow",null,(s,e)=>Send(new{kind="show"}));
+            menu.Items.Add("Quit BitBurrow",null,(s,e)=>Send(new{kind="quit"}));
+            icon.ContextMenuStrip=menu;
             var commands=new System.Collections.Concurrent.ConcurrentQueue<string>();
             new Thread(()=>{
                 try{string line;while((line=Console.ReadLine())!=null)commands.Enqueue(line);}
@@ -516,17 +676,24 @@ static class Engine {
                 while(commands.TryDequeue(out command)){
                     if(command=="quit"){Forms.Application.ExitThread();return;}
                     if(command=="notify"){
-                        icon.Visible=true;
+                        held=true;icon.Visible=true;balloon="review";
                         icon.ShowBalloonTip(6000,"BitBurrow","Some files need review. Click to open the review queue.",Forms.ToolTipIcon.Info);
                     }
-                    if(command=="clear")icon.Visible=false;
+                    int count;
+                    if(command.StartsWith("found ")&&Int32.TryParse(command.Substring(6),out count)&&count>0){
+                        icon.Visible=true;balloon="show";
+                        icon.ShowBalloonTip(6000,"BitBurrow",count==1?"1 new file found in your sources.":count+" new files found in your sources.",Forms.ToolTipIcon.Info);
+                    }
+                    if(command=="tray on"){tray=true;icon.Visible=true;icon.Text="BitBurrow is running";}
+                    if(command=="tray off"){tray=false;icon.Text="BitBurrow";icon.Visible=held;}
+                    if(command=="clear"){held=false;icon.Visible=tray;}
                 }
                 if(Interlocked.Exchange(ref dirty,0)!=0)pending=true;
                 else if(pending){pending=false;Send(new{kind="changed"});}
             };
             debounce.Start();
             try{Forms.Application.Run();}
-            finally{foreach(var w in watchers)w.Dispose();}
+            finally{foreach(var w in watchers)w.Dispose();menu.Dispose();}
         }
     }
     [STAThread] public static int Main(){
@@ -541,14 +708,16 @@ static class Engine {
             }
             root=OutsideInstall(Backup.Root(r.root));
             if(r.cmd=="watch"){Watch(r);return 0;}
+            if(r.cmd=="retire"){Retire();return 0;}
+            if(r.cmd=="probe"){
+                if(File.Exists(Path.Combine(root,".bitburrow","catalog.sqlite"))){new Thread(Commands){IsBackground=true}.Start();Probe(r);}
+                else Send(new{kind="probe",found=0});
+                Send(new{kind="done",skips,errors});return 0;
+            }
             if(r.cmd=="load"&&!File.Exists(Path.Combine(root,".bitburrow","catalog.sqlite"))){Send(new{kind="done",count=0});return 0;}
             if(r.cmd=="scan")DriveSetup.Initialize(root);
             using(db=new Catalog(root)){
-                db.Query("CREATE TABLE IF NOT EXISTS desktop_files(path TEXT PRIMARY KEY COLLATE NOCASE,payload TEXT NOT NULL)");
-                db.Query("CREATE TABLE IF NOT EXISTS desktop_folders(name TEXT PRIMARY KEY COLLATE NOCASE)");
-                db.Query("CREATE TABLE IF NOT EXISTS desktop_private(hash TEXT PRIMARY KEY)");
-                db.Query("CREATE TABLE IF NOT EXISTS desktop_cleanup(path TEXT,hash TEXT,target TEXT,utc TEXT,result TEXT)");
-                db.Query("CREATE TABLE IF NOT EXISTS desktop_decisions(identity TEXT,hash TEXT,payload TEXT NOT NULL,PRIMARY KEY(identity,hash))");
+                Tables(db);
                 new Thread(Commands){IsBackground=true}.Start();
                 switch(r.cmd){
                     case "load":SendLibrary();break;
@@ -558,6 +727,7 @@ static class Engine {
                     case "thumb":Thumb(r);break;
                     case "cleancheck":CleanCheck(r);break;
                     case "clean":Clean(r);break;
+                    case "untrack":Untrack(r);break;
                     case "standalone":
                         var dir=OutsideInstall(Backup.Root(r.path));
                         if(!Roots(r).Any(p=>dir.StartsWith(p,StringComparison.OrdinalIgnoreCase)))throw new IOException("Folder outside sources.");

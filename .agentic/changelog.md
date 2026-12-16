@@ -4,6 +4,29 @@ Newest first. One line per change.
 
 ## 2026-12-15
 - Opt-in **Delete source files…**: engine `cleancheck`/`clean` commands, dashboard action, confirm dialog with the blocked list, per-file recheck before each delete, `desktop_cleanup` log, `removed` flag on entries.
+## 2026-12-16
+- Released 0.5.2 (help dialog rebuilt to the mock: animated 5-step tour, drawn icons)
+- Released 0.5.1 (burrow removal, scan scope, tray mode, untracking: PR #5)
+- Burrows can be removed (the last one too) and the drive tidied up so only the files stay, in `<root>\BitBurrow files` (#1)
+- Scans skip nested burrows and other burrows' sources (#2)
+- Close asks: quit, or keep running in the tray; sources are checked for new files every minute, with a tray balloon (#3)
+- Removing a source takes its items off the list; new **Stop tracking…** for folders (#4)
+- Help button and modal rebuilt to match `design/window-bar.html`: teal hover/open button, 730px modal with the animated 5-step "How it works" tour (`desktop/help.rs`), updated promises, F1/Esc key caps; check and close marks drawn as lines (app fonts lack ✓/✕)
+- Project moved from `Documents/ChatGPT/File Backup software BitBurrow` to `Projects/bit-burrow`; old copies deleted; unsaved source-cleanup work committed on branch `source-cleanup`; old preview builds, `dist/`, `dist-launcher/`, root exes and renders removed.
+- agentic-sync: 14 fixes, 2 files added (`user-flows.md`, root `AGENTS.md`), 0 open questions (launcher description → todo; source-cleanup branch parked).
+
+## 2026-12-15
+- Nav merged into a 40px window bar (logo, Dashboard / Collect files, watcher chip, help button); footer replaced by a 24px status bar
+- Help modal (? button or F1) explains what BitBurrow does and what it promises
+- Dialogs moved to egui Modal; destructive confirms are red, Enter confirms only safe ones
+- Dropping folders shows an overlay; single files are refused with a note instead of failing silently
+- Undo toast (Ctrl+Z, 8 s) for tag, reason, collection and move edits; cleared after any scan, copy or load
+- Dashboard: 20px margins like Collect, Add backup tooltip, "ready · to review" chips, ready size in the copy action, location menu (Rename, Show in Explorer, Remove)
+- Collect: scan-error banner with Retry, new-files banner with Review now, navy selection bar, busy tooltips, Remove source asks first
+- File menu: selection header, Back up / Copy N files, tag and collection submenus show ✓ / "k of N"
+- New collection: live name check, Create disabled with the reason, Cancel asks before discarding ticked files
+- Review fixes: Remove source is no longer styled as destructive and says collected files stay in the catalog (the engine keeps them); "Possible explicit" is not undoable; any new edit drops the older undo; Enter can't confirm a dialog on the frame it opened; nav clicks also ask before discarding a collection; ready size reads "Loading the catalog…" while loading; Ctrl+Shift+Z no longer undoes; New tag refuses commas
+- Custom title bar: Windows caption removed (undecorated window, starts maximised); the app bar holds the nav, drag area, double-click maximise, Minimise/Maximise/Close and edge resizing.
 
 ## 2026-12-14
 - `../docs/refactor-plan.md` now wins over the 2.5 spec; superseded 2.5 ideas moved from `CLAUDE.md` to `proposed.md`. Legacy WPF stays buildable.
