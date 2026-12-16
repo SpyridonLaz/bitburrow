@@ -378,15 +378,23 @@ static class Engine {
             row.relative=Path.Combine(folder,row.inner);
             return row.target=OutsideInstall(Backup.Resolve(to,row.relative));
         };
+        var copies=new Lazy<List<string[]>>(()=>db.Query("SELECT source,target FROM items WHERE target<>''"));
+        var claimed=new Dictionary<string,string>(cmp); // group backup folder → group placed there in this batch
         foreach(var g in rows.Where(x=>x.f.group!="").GroupBy(x=>x.f.group,cmp)){
             for(int n=0;;n++){
                 stop.Token.ThrowIfCancellationRequested();
                 var folder=g.First().folder;
                 folder=Path.Combine(Path.GetDirectoryName(folder),Numbered(Path.GetFileName(folder),n));
                 if(File.Exists(OutsideInstall(Backup.Resolve(to,folder))))continue;
+                string owner;
+                if(claimed.TryGetValue(folder,out owner)&&!cmp.Equals(owner,g.Key))continue;
+                // Another standalone folder with the same name already owns this backup folder: each one is kept apart.
+                // Compared here, not in SQL: SQLite's lower() and substr() mishandle non-ASCII names.
+                if(!export&&copies.Value.Any(x=>x[1].StartsWith(folder+"\\",StringComparison.OrdinalIgnoreCase)&&!Under(DriveSetup.Decode(root,x[0]),g.Key)))continue;
                 var seen=new HashSet<string>(taken,cmp);
                 if(g.All(row=>{var t=place(row,folder);bool ok=Usable(t,row.f.hash,seen);seen.Add(t);return ok;})){
                     foreach(var row in g)taken.Add(row.target);
+                    claimed[folder]=g.Key;
                     break;
                 }
             }

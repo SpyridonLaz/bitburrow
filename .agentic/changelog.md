@@ -3,6 +3,7 @@
 Newest first. One line per change.
 
 ## 2026-12-16 (branch source-cleanup)
+- Fixed CR-19/CR-20: two standalone folders with the same name (also emoji or accented names) get separate backup folders ("Photos", "Photos (1)"), also when copied in one batch; cleanup tests 35–37 (419 checks)
 - Fixed CR-16: a changed file is backed up again under the next numbered name ("a (1).bin"), never overwriting the older copy; a changed standalone folder moves as a unit to "<Name> (1)"; a file in the way of a chosen placement is refused instead of looping (CR-17); a restored original keeps its alias, collections and tags (CR-18); cleanup tests 27–34 (393 checks)
 - Merged main into `source-cleanup`; fixed cleanup risks CV-1/CV-2 (no private names in walk errors), CR-9 (a new file at a cleaned path no longer evicts the deleted original: it is listed as "<name> (deleted original)"), CR-10 (cleaned Explicit files can leave Explicit), CR-12 (originals with extra data streams are kept), CR-13 (cleaned originals stay listed when their folder is untracked), CR-14 (restored originals are not listed twice); cleanup tests 7, 17–26 (321 checks)
 ## 2026-12-15

@@ -1340,6 +1340,92 @@ $tests['34 CR-18 restored original takes over the decisions of its dropped remov
     Check ($lib.Count -eq 1 -and $lib[0].alias -eq 'renamed.bin' -and $lib[0].removed -eq $false) 'load shows the same'
 }
 
+function GroupFx() {
+    $fx = New-Fixture @('A\Photos\one.bin','B\Photos\two.bin') 4096
+    foreach ($g in 'A\Photos','B\Photos') { New-Item -ItemType File (Join-Path $fx.src "$g\.burrowstandalone") | Out-Null }
+    $fx
+}
+function GroupFiles($ents, [string]$top) { @($ents | Where-Object { $_.group -ne '' -and $_.path -like "*\$top\Photos\*" }) }
+function CopyGroup($fx, $members) { Invoke-Engine @{ cmd = 'copy'; root = $fx.root; sources = @($fx.src); destination = ''; restricted = $false; files = @($members | ForEach-Object { Copyable $_ }) } }
+function BackupFileCount($fx) { @(Get-ChildItem -LiteralPath (Join-Path $fx.root '.bitburrow\Backup') -Recurse -File -ErrorAction SilentlyContinue).Count }
+
+$tests['35 CR-19 two standalone groups with the same folder name stay in separate folders'] = {
+    # Sequential: A then B.
+    $fx = GroupFx
+    $ents = Entries (Scan $fx)
+    Check (@(GroupFiles $ents 'A').Count -eq 1 -and @(GroupFiles $ents 'B').Count -eq 1) 'one member per group'
+    $c = CopyGroup $fx (GroupFiles $ents 'A'); Check (-not (Errmsg $c)) "copy A ok ('$(Errmsg $c)')"
+    $c = CopyGroup $fx (GroupFiles $ents 'B'); Check (-not (Errmsg $c)) "copy B ok ('$(Errmsg $c)')"
+    $lib = Library $fx
+    $a = GroupFiles $lib 'A'; $b = GroupFiles $lib 'B'
+    Check ((Tgt $a[0]) -eq 'Standalone\Photos\one.bin' -and $a[0].verified -eq $true) "A in Standalone\Photos (got $(Tgt $a[0]))"
+    Check ((Tgt $b[0]) -eq 'Standalone\Photos (1)\two.bin' -and $b[0].verified -eq $true) "B in Standalone\Photos (1) (got $(Tgt $b[0]))"
+    Check ((Sha (CopyPath $fx $a[0])) -eq $a[0].hash -and (Sha (CopyPath $fx $b[0])) -eq $b[0].hash) 'both copies hold their own bytes'
+    # Single batch.
+    $fy = GroupFx
+    $ey = Entries (Scan $fy)
+    $c = CopyGroup $fy @(@(GroupFiles $ey 'A') + @(GroupFiles $ey 'B')); Check (-not (Errmsg $c)) "batch copy ok ('$(Errmsg $c)')"
+    $ly = Library $fy
+    $a = GroupFiles $ly 'A'; $b = GroupFiles $ly 'B'
+    $ta = Tgt $a[0]; $tb = Tgt $b[0]
+    Check ($ta -like 'Standalone\Photos*' -and $tb -like 'Standalone\Photos*' -and ($ta -replace '\\[^\\]+$','') -ne ($tb -replace '\\[^\\]+$','')) "batch: different folders (A=$ta B=$tb)"
+    Check ($ta -eq 'Standalone\Photos\one.bin' -and $tb -eq 'Standalone\Photos (1)\two.bin') "batch: A in Photos, B in Photos (1)"
+}
+
+$tests['36 CR-19 a changed group skips folders owned by another group; an unchanged one reuses its own'] = {
+    $fx = GroupFx
+    $ents = Entries (Scan $fx)
+    $null = CopyGroup $fx (GroupFiles $ents 'A'); $null = CopyGroup $fx (GroupFiles $ents 'B')
+    $lib = Library $fx
+    $oldA = (GroupFiles $lib 'A')[0]; $oldB = (GroupFiles $lib 'B')[0]
+    $n0 = BackupFileCount $fx
+    # Unchanged A re-copy reuses Photos and writes nothing.
+    $c = CopyGroup $fx (GroupFiles $lib 'A'); Check (-not (Errmsg $c)) "unchanged A re-copy ok ('$(Errmsg $c)')"
+    $a = (GroupFiles (Library $fx) 'A')[0]
+    Check ((Tgt $a) -eq 'Standalone\Photos\one.bin') "unchanged A still in Standalone\Photos (got $(Tgt $a))"
+    Check ((BackupFileCount $fx) -eq $n0) 'no new files for unchanged A'
+    # Unchanged B reuses Photos (1).
+    $c = CopyGroup $fx (GroupFiles (Library $fx) 'B'); Check (-not (Errmsg $c)) "unchanged B re-copy ok ('$(Errmsg $c)')"
+    Check ((Tgt (GroupFiles (Library $fx) 'B')[0]) -eq 'Standalone\Photos (1)\two.bin' -and (BackupFileCount $fx) -eq $n0) 'unchanged B reuses Photos (1), no new files'
+    # Changed A: Photos has A's old bytes (conflict), Photos (1) belongs to B, so Photos (2).
+    Mutate (Join-Path $fx.src 'A\Photos\one.bin') 31
+    $s = Entries (Scan $fx)
+    $c = CopyGroup $fx (GroupFiles $s 'A'); Check (-not (Errmsg $c)) "changed A copy ok ('$(Errmsg $c)')"
+    $lib = Library $fx
+    $a = (GroupFiles $lib 'A' | Where-Object { -not $_.removed })[0]; $b = (GroupFiles $lib 'B')[0]
+    Check ((Tgt $a) -eq 'Standalone\Photos (2)\one.bin' -and $a.verified -eq $true) "changed A goes to Photos (2) (got $(Tgt $a))"
+    Check ((Tgt $b) -eq 'Standalone\Photos (1)\two.bin' -and (Sha (CopyPath $fx $b)) -eq $b.hash) 'B untouched in Photos (1)'
+    Check ((Sha (CopyPath $fx $oldA)) -eq $oldA.hash) 'old A copy in Photos intact with old bytes'
+    Check ((Sha (CopyPath $fx $a)) -eq $a.hash) 'new A copy correct'
+}
+
+function SeqGroups([string]$nameA, [string]$nameB) {
+    $fx = New-Fixture @("A\$nameA\one.bin", "B\$nameB\two.bin") 4096
+    foreach ($g in "A\$nameA", "B\$nameB") { New-Item -ItemType File (Join-Path $fx.src "$g\.burrowstandalone") | Out-Null }
+    $ents = Entries (Scan $fx)
+    $ga = @($ents | Where-Object { $_.group -ne '' -and $_.path -like '*\A\*' }); $gb = @($ents | Where-Object { $_.group -ne '' -and $_.path -like '*\B\*' })
+    $c = CopyGroup $fx $ga; if (Errmsg $c) { throw "copy A: $(Errmsg $c)" }
+    $c = CopyGroup $fx $gb; if (Errmsg $c) { throw "copy B: $(Errmsg $c)" }
+    $lib = @(Library $fx)
+    [pscustomobject]@{ fx = $fx; a = @($lib | Where-Object { $_.path -like '*\A\*' })[0]; b = @($lib | Where-Object { $_.path -like '*\B\*' })[0] }
+}
+
+$tests['37 CR-20 same-named standalone groups stay separate for non-ASCII and case-different names'] = {
+    $cam = [char]::ConvertFromUtf32(0x1F4F7)
+    $r = SeqGroups "$cam Pics" "$cam Pics"
+    Check ((Tgt $r.a) -eq "Standalone\$cam Pics\one.bin" -and $r.a.verified -eq $true) "emoji A in its own folder (got $(Tgt $r.a))"
+    Check ((Tgt $r.b) -eq "Standalone\$cam Pics (1)\two.bin" -and $r.b.verified -eq $true) "emoji B in '$cam Pics (1)' (got $(Tgt $r.b))"
+    Check ((Sha (CopyPath $r.fx $r.a)) -eq $r.a.hash -and (Sha (CopyPath $r.fx $r.b)) -eq $r.b.hash) 'emoji: each copy holds its own bytes'
+    $O = [string][char]0xD6; $o = [string][char]0xF6
+    $q = SeqGroups "${O}l" "${o}l"
+    $ta = Tgt $q.a; $tb = Tgt $q.b
+    Check ($ta -eq "Standalone\${O}l\one.bin") "Oel A in its own folder (got $ta)"
+    Check ($tb -eq "Standalone\${o}l (1)\two.bin") "Oel B gets ' (1)' and does not land in A's folder (got $tb)"
+    Check ((Sha (CopyPath $q.fx $q.a)) -eq $q.a.hash -and (Sha (CopyPath $q.fx $q.b)) -eq $q.b.hash) 'Oel: each copy holds its own bytes'
+    $n = @(Get-ChildItem -LiteralPath (Join-Path $q.fx.root '.bitburrow\Backup\Standalone') -Directory).Count
+    Check ($n -eq 2) "two folders on disk (got $n)"
+}
+
 # ---------------------------------------------------------------- run
 foreach ($name in $tests.Keys) {
     Begin $name

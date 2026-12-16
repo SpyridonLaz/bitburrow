@@ -26,6 +26,7 @@ Never re-propose a rejected or superseded idea without new information.
 | 2026-12-16 | Removing a source, or **Stop tracking…** on a folder, takes its items off the list; decisions stay in `desktop_decisions` for a later re-add. Stop tracking inside a source writes an empty `.burrowignore` | User request (#4) |
 | 2026-12-16 | Closing asks: quit, or keep running in the tray (remember the choice; Shift while closing asks again). While running, a light `probe` checks the sources every minute, and new files trigger a scan plus a balloon when the window isn't in front | User request (#3); a full scan every minute would re-hash and classify everything |
 | 2026-12-16 | Cleanup keeps originals that have named data streams (other than Zone.Identifier) instead of backing streams up; a cleaned Explicit file may leave Explicit directly (Review sends it to its usual category); cleanup deletes files only, never folders | User choice |
+| 2026-12-16 | Same-named standalone folders get separate backup folders ("Name", "Name (1)"); changed files are backed up under the next numbered name, never overwriting older copies | User choice (CR-19); CLAUDE.md numbered suffixes |
 | (spec) | Physical organization / migration of real archives stays locked | `../CLAUDE.md`: no destructive migration authorized |
 
 ## Superseded
