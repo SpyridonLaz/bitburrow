@@ -1,6 +1,6 @@
 # User flows
 
-The egui desktop as of 0.5.1. Screens and labels are the ones in `../desktop/screens.rs`; dialogs are in `../desktop/main.rs` → `dialog()`. One user: the owner.
+The egui desktop as of 0.5.2. Screens and labels are the ones in `../desktop/screens.rs`; dialogs are in `../desktop/main.rs` → `dialog()`. One user: the owner.
 
 1. **First run (owner):** app opens maximised on the **Backup dashboard** with a "Downloads" location → **+ Add backup** or pick a backup location → next action "Scan your first source folder".
 2. **Add sources (owner):** **Collect files** → add a folder (picker or drag folders onto the window; single files are refused) → source appears under **Sources (N)**.

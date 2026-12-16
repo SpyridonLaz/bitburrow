@@ -1,4 +1,6 @@
 use super::*;
+#[path = "help.rs"]
+pub(crate) mod help;
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::from_min_size(pos2(x, y), vec2(w.max(1.), h.max(1.)))
 }
@@ -302,17 +304,22 @@ impl Desktop {
             Id::unique("bitburrow-help-button"),
             Sense::click(),
         );
+        // design/window-bar.html .help-btn: 26px circle, #BFCFD9 border, bold muted "?";
+        // hover or open turns border and "?" teal on the teal selection tint.
+        let lit = help.hovered() || self.help;
         ui.painter().circle(
             pos2(hx, 20.),
             12.5,
-            if help.hovered() || self.help {
-                Color32::from_rgb(233, 239, 243)
-            } else {
-                WHITE
-            },
-            Stroke::new(1., LINE),
+            if lit { Color32::from_rgb(225, 243, 240) } else { WHITE },
+            Stroke::new(1., if lit { TEAL } else { Color32::from_rgb(191, 207, 217) }),
         );
-        middle(ui, hx, 20., "?", 13., if help.hovered() { INK } else { MUTED });
+        ui.painter().text(
+            pos2(hx, 20.),
+            Align2::CENTER_CENTER,
+            "?",
+            bold(13.),
+            if lit { TEAL } else { MUTED },
+        );
         if help
             .on_hover_cursor(CursorIcon::PointingHand)
             .on_hover_text("What is BitBurrow? (F1)")
@@ -512,160 +519,6 @@ impl Desktop {
             self.undo_last(&ctx)
         } else if close.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             self.undo = None
-        }
-    }
-    fn help_modal(&mut self, ctx: &Context) {
-        if !self.help {
-            return;
-        }
-        let mint = Color32::from_rgb(117, 223, 197);
-        let modal = Modal::new(Id::unique("bitburrow-help"))
-            .frame(
-                Frame::new()
-                    .fill(WHITE)
-                    .stroke(Stroke::new(1., Color32::from_rgb(185, 201, 211))),
-            )
-            .backdrop_color(Color32::from_rgba_unmultiplied(17, 43, 59, 107))
-            .show(ctx, |ui| {
-                ui.set_width(620.);
-                ui.spacing_mut().item_spacing = vec2(0., 0.);
-                Frame::new()
-                    .inner_margin(Margin { left: 24, right: 18, top: 20, bottom: 6 })
-                    .show(ui, |ui| {
-                        ui.horizontal(|ui| {
-                            let (r, _) = ui.allocate_exact_size(vec2(40., 40.), Sense::hover());
-                            ui.painter().rect_filled(r, 6, NAVY);
-                            diamond(ui, r.center(), 8., Stroke::new(3., mint));
-                            ui.add_space(14.);
-                            ui.vertical(|ui| {
-                                ui.add_space(2.);
-                                ui.label(RichText::new("What is BitBurrow?").font(bold(18.)).color(INK));
-                                ui.add_space(4.);
-                                ui.label(
-                                    RichText::new(concat!(
-                                        "Version ",
-                                        env!("CARGO_PKG_VERSION"),
-                                        "  ·  runs entirely on this computer"
-                                    ))
-                                    .size(12.)
-                                    .color(MUTED),
-                                );
-                            });
-                            ui.with_layout(Layout::right_to_left(Align::Min), |ui| {
-                                if ui
-                                    .add(Button::new(RichText::new("✕").size(14.).color(MUTED)).frame(false))
-                                    .on_hover_text("Close (Esc)")
-                                    .clicked()
-                                {
-                                    ui.close()
-                                }
-                            });
-                        });
-                    });
-                Frame::new()
-                    .inner_margin(Margin { left: 24, right: 24, top: 10, bottom: 18 })
-                    .show(ui, |ui| {
-                        ui.add(
-                            Label::new(
-                                RichText::new(
-                                    "BitBurrow keeps safe copies of the files you care about. It finds them in the folders you choose, helps you sort them, and copies them to a backup drive or folder, checking every copy. Your originals are never moved or deleted.",
-                                )
-                                .size(14.)
-                                .color(INK),
-                            )
-                            .wrap(),
-                        );
-                        ui.add_space(18.);
-                        ui.label(RichText::new("HOW IT WORKS").font(bold(11.)).color(MUTED));
-                        ui.add_space(8.);
-                        ui.horizontal_top(|ui| {
-                            ui.spacing_mut().item_spacing.x = 10.;
-                            let steps = [
-                                ("Add sources", "Pick the folders that hold your files. BitBurrow scans them and watches for new files."),
-                                ("Collect", "Browse by type, tag files and group them into collections, so you decide what gets backed up."),
-                                ("Back up", "Copy to one or more backup locations. Each copy is verified, and the dashboard shows what's left."),
-                            ];
-                            for (i, (title, text)) in steps.iter().enumerate() {
-                                Frame::new()
-                                    .fill(Color32::from_rgb(246, 249, 251))
-                                    .stroke(Stroke::new(1., LINE))
-                                    .corner_radius(6)
-                                    .inner_margin(Margin::same(12))
-                                    .show(ui, |ui| {
-                                        ui.set_width(165.);
-                                        ui.set_min_height(92.);
-                                        ui.horizontal(|ui| {
-                                            let (r, _) = ui.allocate_exact_size(vec2(20., 20.), Sense::hover());
-                                            ui.painter().circle_filled(r.center(), 10., TEAL);
-                                            ui.painter().text(
-                                                r.center(),
-                                                Align2::CENTER_CENTER,
-                                                (i + 1).to_string(),
-                                                bold(11.),
-                                                WHITE,
-                                            );
-                                            ui.add_space(8.);
-                                            ui.label(RichText::new(*title).font(bold(13.)).color(INK));
-                                        });
-                                        ui.add_space(6.);
-                                        ui.add(Label::new(RichText::new(*text).size(12.).color(MUTED)).wrap());
-                                    });
-                            }
-                        });
-                        ui.add_space(18.);
-                        ui.label(RichText::new("WHAT BITBURROW PROMISES").font(bold(11.)).color(MUTED));
-                        ui.add_space(8.);
-                        let promises = [
-                            ("Originals stay put", "It only reads and copies. Nothing in your folders is moved, renamed or deleted."),
-                            ("Everything stays local", "No account, no cloud, no upload. The catalog lives on this computer."),
-                            ("Copies are checked", "A file only counts as backed up once its copy has been verified."),
-                            ("Explicit files stay apart", "Files you mark Explicit are kept out of collections and copied to a separate folder."),
-                        ];
-                        for row in promises.chunks(2) {
-                            ui.horizontal_top(|ui| {
-                                ui.spacing_mut().item_spacing.x = 20.;
-                                for (title, text) in row {
-                                    ui.allocate_ui_with_layout(vec2(276., 0.), Layout::left_to_right(Align::Min), |ui| {
-                                        ui.set_width(276.);
-                                        ui.label(RichText::new("✓").font(bold(13.)).color(GREEN));
-                                        ui.add_space(8.);
-                                        ui.vertical(|ui| {
-                                            ui.label(RichText::new(*title).font(bold(13.)).color(INK));
-                                            ui.add_space(3.);
-                                            ui.add(Label::new(RichText::new(*text).size(12.).color(MUTED)).wrap());
-                                        });
-                                    });
-                                }
-                            });
-                            ui.add_space(12.);
-                        }
-                    });
-                let foot = Frame::new()
-                    .fill(Color32::from_rgb(246, 249, 251))
-                    .inner_margin(Margin::symmetric(24, 12))
-                    .show(ui, |ui| {
-                        ui.set_width(ui.available_width());
-                        ui.horizontal(|ui| {
-                            ui.label(RichText::new("Press F1 to open this again").size(12.).color(MUTED));
-                            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                                if ui
-                                    .add(
-                                        Button::new(RichText::new("Got it (Esc)").size(13.).color(WHITE))
-                                            .fill(TEAL)
-                                            .min_size(vec2(110., 32.)),
-                                    )
-                                    .clicked()
-                                {
-                                    ui.close()
-                                }
-                            });
-                        });
-                    });
-                let t = foot.response.rect;
-                ui.painter().hline(t.x_range(), t.top(), Stroke::new(1., LINE));
-            });
-        if modal.should_close() {
-            self.help = false
         }
     }
     fn statusbar(&self, ui: &Ui, w: f32, h: f32) {
