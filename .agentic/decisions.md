@@ -15,6 +15,7 @@ Never re-propose a rejected or superseded idea without new information.
 | 2026-12-14 | Loose docs moved to `docs/`; knowledge files in `.agentic/` | Tidy root |
 | 2026-12-14 | `../docs/refactor-plan.md` wins over the 2.5 spec in `../CLAUDE.md`; superseded 2.5 ideas kept in `proposed.md` | User choice |
 | 2026-12-14 | Keep the legacy WPF app buildable until the egui desktop covers tray and schedules | User choice |
+| 2026-12-15 | Opt-in source cleanup is the only exception to never-delete: whole-backup preflight must pass with zero blockers, the confirmed path+hash set must match a fresh plan, and each original and its copy are re-hashed under a lock right before deletion; the first failure stops the run | User asked to build it; follows `../docs/refactor-plan.md` → Optional source cleanup |
 | (spec) | Physical organization / migration of real archives stays locked | `../CLAUDE.md`: no destructive migration authorized |
 
 ## Superseded

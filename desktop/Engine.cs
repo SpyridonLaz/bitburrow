@@ -14,7 +14,7 @@ static class Engine {
         public string path="", root="", hash="", identity="", category="", reason="", tags="", alias="", target="", group="", year="", placement="";
         public string timeline="";
         public long bytes;
-        public bool verified, manual;
+        public bool verified, manual, removed;
         public List<string> collections=new List<string>();
     }
     public sealed class Request {
@@ -99,6 +99,8 @@ static class Engine {
     }
     static void Isolate(Entry f){
         f.category="Explicit";f.reason="Explicit";f.tags="";f.alias="";f.placement="";f.timeline="";f.collections.Clear();
+        // A removed original survives only as its copy, so its copy link must never be dropped.
+        if(f.removed)return;
         if(f.target!=""&&!f.target.StartsWith(DriveSetup.Output+@"\Explicit\",StringComparison.OrdinalIgnoreCase)){
             f.verified=false;f.target="";
         }
@@ -175,6 +177,8 @@ static class Engine {
         // Removing a source stops watching it without erasing its collected items.
         foreach(var f in previous.Values)
             if(!roots.Any(p=>f.path.StartsWith(p,StringComparison.OrdinalIgnoreCase)))all[f.path]=f;
+            // An original deleted by source cleanup stays listed through its verified copy.
+            else if(f.removed&&!all.ContainsKey(f.path)&&!File.Exists(f.path))all[f.path]=f;
         IsolateMatches(all.Values);
         foreach(var group in all.Values.Where(f=>f.group!="").GroupBy(f=>f.group,cmp)){
             if(group.Any(f=>f.category=="Explicit"))foreach(var f in group)Isolate(f);
@@ -196,6 +200,8 @@ static class Engine {
             var hidden=new HashSet<string>();
             foreach(var edit in r.files){
                 var f=Find(edit.path);
+                // Catalog-only edits are fine for a deleted original; Review would drop the link to its only copy.
+                if(f.removed&&edit.category=="Review")throw new IOException("This original was deleted after backup. Its copy is kept in the backup folder and can't go back to review.");
                 if(f.hash!=edit.hash||f.group!="")throw new IOException("Selection changed or protected.");
                 if(f.category=="Explicit"&&edit.category!="Explicit"&&edit.category!="Review")throw new IOException("Review isolated items first.");
                 if(f.category=="Explicit"&&edit.category=="Review")db.Query("DELETE FROM desktop_private WHERE hash=?",f.hash);
@@ -253,6 +259,7 @@ static class Engine {
         bool export=r.destination!="";
         var rows=r.files.Select(x=>{
             var f=Find(x.path);
+            if(f.removed)throw new IOException("Original deleted after backup. Selection changed.");
             if(f.hash!=x.hash||f.category=="Review"||r.restricted!=(f.category=="Explicit"))throw new IOException("Selection changed or is on hold.");
             CheckSource(f);
             string branch=Library.Branch(x.placement);
@@ -297,7 +304,7 @@ static class Engine {
     }
     static void Thumb(Request r){
         var f=Find(r.path);
-        if(f.category=="Review"||f.group!=""||r.hash!=f.hash||r.restricted!=(f.category=="Explicit"))return;
+        if(f.removed||f.category=="Review"||f.group!=""||r.hash!=f.hash||r.restricted!=(f.category=="Explicit"))return;
         CheckSource(f);
         using(var stream=Recovery.Open(RegisteredFile(f),stop.Token)){
             var img=new BitmapImage();img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;
@@ -307,6 +314,176 @@ static class Engine {
                 Send(new{kind="thumbnail",path=f.path,png=Convert.ToBase64String(output.ToArray())});
             }
         }
+    }
+
+    // ---- Optional source cleanup -------------------------------------------------------------
+    // Deletes originals only when every file in scope has a verified copy. Nothing else is touched:
+    // no folders, no roots, no marker files, no excluded files, nothing under .bitburrow.
+    sealed class Candidate { public Entry f; public string copy, label; }
+    sealed class CleanPlan {
+        public readonly List<Candidate> ready=new List<Candidate>();
+        public readonly List<object> blocked=new List<object>();
+        public int kept, hidden;
+        public long bytes;
+        public bool same;
+    }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file,int infoClass,ref uint info,int size);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",SetLastError=true)]
+    static extern bool SetFileInformationByHandle(Microsoft.Win32.SafeHandles.SafeFileHandle file,int infoClass,ref byte info,int size);
+    // Marks the exact file behind this handle for deletion. Deleting by path could hit a different
+    // file that another program saved at the same path after the checks.
+    static void DeleteOpened(FileStream s){
+        uint ex=1|2; // FILE_DISPOSITION_FLAG_DELETE | FILE_DISPOSITION_FLAG_POSIX_SEMANTICS
+        if(SetFileInformationByHandle(s.SafeFileHandle,21,ref ex,4))return;
+        byte classic=1; // FileDispositionInfo for older file systems
+        if(!SetFileInformationByHandle(s.SafeFileHandle,4,ref classic,1))
+            throw new IOException("Windows refused to delete the file.",new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error()));
+    }
+    // Protected names must never surface, and system messages often quote the full path.
+    static string Why(Exception ex,string label){
+        var m=ex.GetBaseException().Message;
+        return label=="Protected file"&&m.IndexOf('\\')>=0?"File busy or unreadable.":m;
+    }
+    static string Label(Entry f){ return f.category=="Explicit"||f.group!=""?"Protected file":Path.GetFileName(f.path); }
+    static bool Under(string path,string folder){
+        folder=folder.TrimEnd('\\')+"\\";
+        return path.StartsWith(folder,StringComparison.OrdinalIgnoreCase);
+    }
+    const FileAttributes Special=FileAttributes.ReparsePoint|FileAttributes.SparseFile|FileAttributes.Encrypted|FileAttributes.System;
+    // Reads identity, length and SHA-256 from one handle, so the checked bytes are the bytes on disk.
+    static bool Same(FileStream s,string identity,long bytes,string hash){
+        return identity!=""&&Library.Identity(s)==identity&&s.Length==bytes&&Backup.Digest(s,stop.Token)==hash;
+    }
+    // Returns the reason a candidate is unsafe, or null when the original and its copy both check out.
+    static string Verify(Entry f,string copy){
+        if(!File.Exists(f.path))return "Original missing. Scan again.";
+        if((File.GetAttributes(f.path)&Special)!=0)return "Special file. Kept.";
+        if((File.GetAttributes(f.path)&FileAttributes.ReadOnly)!=0)return "Read-only file. Kept.";
+        if(!File.Exists(copy)||(File.GetAttributes(copy)&Special)!=0)return "Copy missing or not a plain file.";
+        using(var c=new FileStream(copy,FileMode.Open,FileAccess.Read,FileShare.Read)){
+            var id=Library.Identity(c);
+            if(id==""||id==f.identity)return "Copy is a link to the original.";
+            if(c.Length!=f.bytes||Backup.Digest(c,stop.Token)!=f.hash)return "Copy damaged or changed.";
+        }
+        using(var o=new FileStream(f.path,FileMode.Open,FileAccess.Read,FileShare.Read))
+            if(!Same(o,f.identity,f.bytes,f.hash))return "Original changed since the scan. Scan again.";
+        return null;
+    }
+    static CleanPlan Cleanup(Request r){
+        var plan=new CleanPlan();
+        var roots=Roots(r);
+        var entries=db.Query("SELECT payload FROM desktop_files").Select(x=>json.Deserialize<Entry>(x[0]))
+            .Where(f=>!f.removed&&roots.Any(p=>Under(f.path,p))).ToList();
+        var known=new HashSet<string>(entries.Select(f=>f.path),cmp);
+        var targets=new HashSet<string>(cmp);
+        foreach(var f in db.Query("SELECT payload FROM desktop_files").Select(x=>json.Deserialize<Entry>(x[0])))
+            if(f.target!="")try{targets.Add(Backup.Resolve(root,f.target));}catch(IOException){}
+        var legacy=new HashSet<string>(db.Query("SELECT target FROM items WHERE target<>'' AND target NOT LIKE ?",DriveSetup.Output+@"\%")
+            .Select(x=>Path.Combine(root,x[0])),cmp);
+        string managed=Path.Combine(root,".bitburrow");
+        var seen=new HashSet<string>(cmp);
+        plan.same=roots.Any(p=>cmp.Equals(Path.GetPathRoot(p),Path.GetPathRoot(root)));
+        // 1. Every file on disk in scope must be catalogued, or excluded by the user.
+        foreach(var source in roots){
+            var pending=new Stack<string>();pending.Push(source);
+            while(pending.Count>0){
+                stop.Token.ThrowIfCancellationRequested();
+                var dir=pending.Pop();
+                if(File.Exists(Path.Combine(dir,".burrowignore")))continue;
+                Progress(0,0,"Reading folders…");
+                foreach(var path in Directory.EnumerateFileSystemEntries(dir)){
+                    var name=Path.GetFileName(path);
+                    if(cmp.Equals(name,".burrowstandalone")||cmp.Equals(name,".burrowignore")||DriveSetup.Reserved(name)||legacy.Contains(path))continue;
+                    var attrs=File.GetAttributes(path);
+                    if((attrs&FileAttributes.ReparsePoint)!=0)continue;
+                    if((attrs&FileAttributes.Directory)!=0){pending.Push(path);continue;}
+                    if(known.Contains(path)){seen.Add(path);continue;}
+                    if(db.Query("SELECT 1 FROM routed WHERE source IN (?,?) AND target=''",DriveSetup.Encode(root,path),path).Count>0){plan.kept++;continue;}
+                    plan.blocked.Add(new{name=Group(path,source)==""?name:"Protected file",reason="Not scanned yet. Scan again."});
+                }
+            }
+        }
+        // 2. Every catalogued file in scope must have a verified, intact copy and an unchanged original.
+        int i=0;
+        foreach(var f in entries){
+            control.Wait(stop.Token);
+            var label=Label(f);
+            Progress(i++,entries.Count,label);
+            if(f.category=="Explicit"||f.group!="")plan.hidden++;
+            string reason=null,copy=null;
+            try{
+                // Only files the walk reached qualify: never inside ignored folders or linked folders.
+                if(!seen.Contains(f.path))reason=File.Exists(f.path)?"Inside an ignored or linked folder. Scan again.":"Original missing. Scan again.";
+                else if(f.category=="Review")reason="Needs review.";
+                else if(!f.verified||f.target=="")reason="Not backed up yet.";
+                else if(!f.target.StartsWith(DriveSetup.Output+@"\",StringComparison.OrdinalIgnoreCase))reason="Copy is outside the backup folder.";
+                else if(Under(f.path,managed)||targets.Contains(f.path))reason="This file is itself a backup copy.";
+                else {
+                    copy=Backup.Resolve(root,f.target);
+                    if(cmp.Equals(copy,f.path))reason="Copy and original are the same file.";
+                    else { CheckSource(f); reason=Verify(f,copy); }
+                }
+            }catch(OperationCanceledException){throw;}
+             catch(Exception ex){reason=Why(ex,label);}
+            if(reason!=null)plan.blocked.Add(new{name=label,reason});
+            else {plan.ready.Add(new Candidate{f=f,copy=copy,label=label});plan.bytes+=f.bytes;}
+        }
+        return plan;
+    }
+    static void CleanCheck(Request r){
+        var plan=Cleanup(r);
+        Send(new{kind="cleancheck",ready=plan.ready.Count,bytes=plan.bytes,kept=plan.kept,hidden=plan.hidden,same=plan.same,
+            blocked=plan.blocked.Take(200).ToArray(),blockedCount=plan.blocked.Count,
+            files=plan.ready.Select(c=>new{path=c.f.path,hash=c.f.hash}).ToArray()});
+    }
+    static void Clean(Request r){
+        // Preflight: the whole plan is recomputed and must match what the user confirmed exactly.
+        var plan=Cleanup(r);
+        if(plan.blocked.Count>0)throw new IOException("Something changed since the check. Nothing was deleted.");
+        var confirmed=new HashSet<string>(r.files.Select(x=>x.path+"|"+x.hash),cmp);
+        if(plan.ready.Count==0||confirmed.Count!=plan.ready.Count||!plan.ready.All(c=>confirmed.Contains(c.f.path+"|"+c.f.hash)))
+            throw new IOException("Something changed since the check. Nothing was deleted.");
+        int deleted=0;long freed=0;string stopped=null;
+        for(int i=0;i<plan.ready.Count;i++){
+            var c=plan.ready[i];var f=c.f;
+            if(stop.IsCancellationRequested){stopped="Stopped by you.";break;}
+            Progress(i,plan.ready.Count,c.label);
+            string result=null;bool marked=false;
+            try{
+                control.Wait(stop.Token);
+                using(var lease=new FileLease(new[]{f.path,c.copy},stop.Token)){
+                    CheckSource(f);
+                    if((File.GetAttributes(f.path)&Special)!=0||!File.Exists(c.copy)||(File.GetAttributes(c.copy)&Special)!=0)
+                        throw new IOException("Original or copy changed.");
+                    // Both handles stay open until the delete: the copy can't be written, renamed or deleted, and the
+                    // original can't be written or renamed (no delete sharing), so the checked bytes are the ones deleted.
+                    using(var copy=new FileStream(c.copy,FileMode.Open,FileAccess.Read,FileShare.Read))
+                    using(var original=new FileStream(f.path,FileMode.Open,System.Security.AccessControl.FileSystemRights.Read|System.Security.AccessControl.FileSystemRights.Delete,FileShare.Read,4096,FileOptions.None)){
+                        var id=Library.Identity(copy);
+                        if(id==""||id==f.identity||copy.Length!=f.bytes||Backup.Digest(copy,stop.Token)!=f.hash)throw new IOException("Copy damaged or changed.");
+                        if(!Same(original,f.identity,f.bytes,f.hash))throw new IOException("Original changed.");
+                        // Write-ahead: the catalog says "removed" before the file goes, so a crash never loses the copy link.
+                        f.removed=true;Store(f);marked=true;
+                        DeleteOpened(original);
+                    }
+                }
+                result="deleted";
+            }catch(OperationCanceledException){stopped="Stopped by you.";}
+             catch(Exception ex){stopped=c.label+": "+Why(ex,c.label);result="kept: "+Why(ex,c.label);}
+            if(result=="deleted"){deleted++;freed+=f.bytes;}
+            else if(marked){
+                f.removed=false;
+                try{Store(f);}catch(Exception ex){stopped=(stopped??"")+" Catalog not updated: "+ex.GetBaseException().Message+" Scan again.";}
+            }
+            if(result!=null)try{
+                db.Query("INSERT INTO desktop_cleanup(path,hash,target,utc,result) VALUES(?,?,?,?,?)",f.path,f.hash,f.target,DateTime.UtcNow.ToString("o"),result);
+            }catch(Exception ex){stopped=stopped??("Cleanup log not written: "+ex.GetBaseException().Message);}
+            // Any failed recheck stops the run: something is changing these files.
+            if(stopped!=null)break;
+        }
+        Send(new{kind="cleaned",deleted,bytes=freed,total=plan.ready.Count,stopped=stopped??""});
+        SendLibrary();
     }
     // The Rust window owns this pipe. Closing it disposes the watchers and tray icon.
     static void Watch(Request r){
@@ -354,8 +531,9 @@ static class Engine {
     }
     [STAThread] public static int Main(){
         Console.InputEncoding=new UTF8Encoding(false);Console.OutputEncoding=new UTF8Encoding(false);
+        Request r=null;
         try{
-            var r=json.Deserialize<Request>(Console.ReadLine());
+            r=json.Deserialize<Request>(Console.ReadLine());
             if(r.cmd=="pick"){
                 using(var pick=new Forms.FolderBrowserDialog{Description="Choose a BitBurrow folder",ShowNewFolderButton=true})
                     if(pick.ShowDialog()==Forms.DialogResult.OK)Send(new{kind="picked",path=pick.SelectedPath});
@@ -369,6 +547,7 @@ static class Engine {
                 db.Query("CREATE TABLE IF NOT EXISTS desktop_files(path TEXT PRIMARY KEY COLLATE NOCASE,payload TEXT NOT NULL)");
                 db.Query("CREATE TABLE IF NOT EXISTS desktop_folders(name TEXT PRIMARY KEY COLLATE NOCASE)");
                 db.Query("CREATE TABLE IF NOT EXISTS desktop_private(hash TEXT PRIMARY KEY)");
+                db.Query("CREATE TABLE IF NOT EXISTS desktop_cleanup(path TEXT,hash TEXT,target TEXT,utc TEXT,result TEXT)");
                 db.Query("CREATE TABLE IF NOT EXISTS desktop_decisions(identity TEXT,hash TEXT,payload TEXT NOT NULL,PRIMARY KEY(identity,hash))");
                 new Thread(Commands){IsBackground=true}.Start();
                 switch(r.cmd){
@@ -377,6 +556,8 @@ static class Engine {
                     case "edit":Edit(r);break;
                     case "copy":Copy(r);break;
                     case "thumb":Thumb(r);break;
+                    case "cleancheck":CleanCheck(r);break;
+                    case "clean":Clean(r);break;
                     case "standalone":
                         var dir=OutsideInstall(Backup.Root(r.path));
                         if(!Roots(r).Any(p=>dir.StartsWith(p,StringComparison.OrdinalIgnoreCase)))throw new IOException("Folder outside sources.");
@@ -388,7 +569,9 @@ static class Engine {
                 }
             }
             Send(new{kind="done",skips,errors});return 0;
-        }catch(OperationCanceledException){Send(new{kind="error",message="Cancelled. Completed copies retained."});return 2;}
+        }catch(OperationCanceledException){
+            Send(new{kind="error",message=r!=null&&(r.cmd=="clean"||r.cmd=="cleancheck")?"Cancelled. Nothing was deleted.":"Cancelled. Completed copies retained."});return 2;
+        }
         catch(Exception ex){Send(new{kind="error",message=ex.GetBaseException().Message});return 1;}
     }
 }

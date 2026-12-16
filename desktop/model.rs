@@ -28,6 +28,8 @@ pub struct FileItem {
     pub bytes: u64,
     pub verified: bool,
     pub manual: bool,
+    /// The original was deleted by source cleanup; only its verified copy remains.
+    pub removed: bool,
     pub collections: Vec<String>,
 }
 pub fn leaf(s: &str) -> &str {
@@ -189,8 +191,13 @@ pub struct Profile {
     pub private: usize,
     pub bytes: u64,
     pub stored: u64,
+    pub removed: usize,
 }
 impl Profile {
+    /// Source cleanup is offered only when every file still on disk has a verified copy.
+    pub fn cleanable(&self) -> bool {
+        self.total > self.removed && self.copied == self.total && self.held == 0
+    }
     pub fn stats(&mut self, files: &[FileItem]) {
         self.total = files.len();
         self.copied = 0;
@@ -198,8 +205,12 @@ impl Profile {
         self.private = 0;
         self.bytes = 0;
         self.stored = 0;
+        self.removed = 0;
         for f in files {
             self.bytes += f.bytes;
+            if f.removed {
+                self.removed += 1
+            }
             if f.verified {
                 self.copied += 1;
                 self.stored += f.bytes

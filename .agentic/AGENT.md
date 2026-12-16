@@ -1,6 +1,6 @@
 # AGENT.md — BitBurrow agent entry point
 
-BitBurrow is a local, one-way backup and file-organization app for Windows, built for one person who archives personal files to an external drive. It copies files with SHA-256 verification, never deletes originals, and keeps a searchable local catalog. The description shown in the launcher lives in `../launcher-entry.json` → `description`.
+BitBurrow is a local, one-way backup and file-organization app for Windows, built for one person who archives personal files to an external drive. It copies files with SHA-256 verification, never deletes originals except through the opt-in, re-verified **Delete source files…** cleanup, and keeps a searchable local catalog. The description shown in the launcher lives in `../launcher-entry.json` → `description`.
 
 ## Reading order
 1. `readme.md` — what it is, scope, status
@@ -21,7 +21,7 @@ Long-form documents in `../docs/`:
 
 ## Hard rules
 - **One fact, one place.** Link, don't copy.
-- **Never delete or move a user's originals.** No destructive migration of earlier backup trees is authorized (`../CLAUDE.md`).
+- **Never delete or move a user's originals**, except through the opt-in verified cleanup (`../docs/refactor-plan.md` → Optional source cleanup; `Cleanup` in `desktop/Engine.cs`). Cleanup must keep every preflight and per-file recheck. No destructive migration of earlier backup trees is authorized (`../CLAUDE.md`).
 - **Explicit stays isolated.** Explicit items never appear in ordinary views, pickers, search or copy scopes.
 - **Everything runs locally.** No uploads; models are downloaded once and pinned by SHA-256 in `src/Models.cs`.
 - **Test on disposable data only**, never on a real archive.

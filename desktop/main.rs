@@ -54,6 +54,8 @@ struct Desktop {
     action: String,
     locations: bool,
     preview_width: f32,
+    clean: Value,
+    agree: bool,
 }
 impl Desktop {
     fn new() -> Self {
@@ -221,6 +223,7 @@ impl Desktop {
                     .push(msg["name"].as_str().unwrap_or_default().into()),
                 "progress" | "done" => t.progress = msg,
                 "picked" => self.picked = msg["path"].as_str().unwrap_or_default().to_string(),
+                "cleancheck" | "cleaned" => self.clean = msg,
                 "error" => {
                     t.error = msg["message"]
                         .as_str()
@@ -267,10 +270,22 @@ impl Desktop {
         if t.cmd == "thumb" {
             return;
         }
+        if t.cmd == "cleancheck" {
+            if t.error.is_empty() {
+                self.agree = false;
+                self.dialog = "Delete source files".into();
+            } else {
+                self.status = t.error;
+            }
+            return;
+        }
         if !t.error.is_empty() {
             self.status = t.error;
             self.picked.clear();
-            if t.cmd == "copy" {
+            if t.cmd == "clean" && self.clean["kind"] != "cleaned" {
+                self.clean = json!({"kind":"cleaned","unknown":true,"stopped":self.status});
+            }
+            if t.cmd == "copy" || t.cmd == "clean" {
                 let message = self.status.clone();
                 self.load(ctx);
                 self.status = message;
@@ -361,6 +376,10 @@ impl Desktop {
                 t.request["files"].as_array().map_or(0, |x| x.len())
             ),
             "edit" => "Changes saved to the local catalog.".into(),
+            "clean" => format!(
+                "{} originals deleted after verification. Copies kept in the backup folder.",
+                num(self.clean["deleted"].as_u64().unwrap_or(0) as usize)
+            ),
             _ => std::mem::take(&mut self.status),
         };
     }
@@ -377,6 +396,7 @@ impl Desktop {
             .enumerate()
             .filter(|(i, f)| {
                 !f.held()
+                    && !f.removed
                     && f.parts(self.view, &self.filter).is_some()
                     && (!only || self.selected.contains(i))
                     && (export
@@ -503,12 +523,132 @@ impl Desktop {
             }
         }
     }
+    fn check_cleanup(&mut self, ctx: &Context) {
+        self.clean = Value::Null;
+        self.launch(ctx, json!({"cmd":"cleancheck"}))
+    }
+    fn clean_dialog(&mut self, ui: &mut Ui) -> (bool, bool) {
+        let c = &self.clean;
+        let n = |k: &str| c[k].as_u64().unwrap_or(0) as usize;
+        let running = self.task.as_ref().is_some_and(|t| t.cmd == "clean");
+        if running {
+            let pr = &self.task.as_ref().unwrap().progress;
+            ui.heading("Deleting verified originals…");
+            ui.label(format!(
+                "{} / {}   ·   {}",
+                num(pr["index"].as_u64().unwrap_or(0) as usize),
+                num(n("ready")),
+                pr["file"].as_str().unwrap_or("Checking…")
+            ));
+            ui.label("Each original and its copy are checked again right before deletion.");
+            ui.add_space(12.);
+            if ui.button("Stop").clicked()
+                && let Some(t) = &self.task
+            {
+                let _ = t.tx.send("cancel".into());
+            }
+            return (false, false);
+        }
+        if c["kind"] == "cleaned" {
+            let stopped = c["stopped"].as_str().unwrap_or("");
+            ui.heading(if stopped.is_empty() { "Originals deleted" } else { "Cleanup stopped" });
+            if c["unknown"] != true {
+                ui.label(format!(
+                    "{} originals deleted   ·   {} freed",
+                    num(n("deleted")),
+                    size(c["bytes"].as_u64().unwrap_or(0))
+                ));
+            }
+            if !stopped.is_empty() {
+                ui.colored_label(RED, stopped);
+                ui.label(if c["unknown"] == true {
+                    "Scan again to see which originals remain."
+                } else {
+                    "The run stopped at the first problem. Originals not deleted are still in place."
+                });
+            }
+            ui.label("Copies stay in the backup folder. Folders are never removed.");
+            ui.add_space(12.);
+            return (ui.button("Close").clicked(), false);
+        }
+        let blocked = n("blockedCount");
+        if blocked > 0 {
+            ui.heading(format!("{} files block cleanup", num(blocked)));
+            ui.label("Nothing will be deleted until every original has a verified, intact copy.");
+            ScrollArea::vertical().max_height(180.).show(ui, |ui| {
+                for b in c["blocked"].as_array().into_iter().flatten() {
+                    ui.label(format!(
+                        "{}  ·  {}",
+                        b["name"].as_str().unwrap_or(""),
+                        b["reason"].as_str().unwrap_or("")
+                    ));
+                }
+            });
+            ui.add_space(12.);
+            return (ui.button("Close").clicked(), false);
+        }
+        if n("ready") == 0 {
+            ui.label("No originals left to delete in these sources.");
+            ui.add_space(12.);
+            return (ui.button("Close").clicked(), false);
+        }
+        ui.heading(format!(
+            "Delete {} originals   ·   {}",
+            num(n("ready")),
+            size(c["bytes"].as_u64().unwrap_or(0))
+        ));
+        ui.label("Checked just now: every copy exists, matches its original by SHA-256 and is a separate file.");
+        ui.label("Each file is checked again right before it is deleted. Folders, excluded files and the backup folder are never touched.");
+        for s in &self.profile().sources {
+            ui.label(format!("Source  ·  {s}"));
+        }
+        if n("hidden") > 0 {
+            ui.label(format!("Includes {} protected files (names hidden).", num(n("hidden"))));
+        }
+        if n("kept") > 0 {
+            ui.label(format!("{} files you excluded stay in place.", num(n("kept"))));
+        }
+        if c["same"] == true {
+            ui.colored_label(RED, "Copies are on the same drive as some originals. After deletion, a drive failure loses the only copy.");
+        }
+        ui.separator();
+        ui.checkbox(&mut self.agree, "I understand these originals will be permanently deleted. Deleted files do not go to the Recycle Bin.");
+        ui.add_space(12.);
+        let mut keep = false;
+        let mut go = false;
+        ui.horizontal(|ui| {
+            keep = ui.button("Keep originals").clicked();
+            go = ui
+                .add_enabled(
+                    self.agree,
+                    Button::new(RichText::new(format!("Delete {} originals", num(n("ready")))).color(WHITE)).fill(RED),
+                )
+                .clicked();
+        });
+        (keep, go)
+    }
     fn dialog(&mut self, ctx: &Context) {
         let title = self.dialog.clone();
         if title.is_empty() {
             return;
         }
         let mut done = false;
+        if title == "Delete source files" {
+            Window::new(title.clone()).id(Id::unique("prompt")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER,Vec2::ZERO).default_width(470.).show(ctx,|ui|{
+                ui.set_min_width(420.);
+                let (close, go) = self.clean_dialog(ui);
+                if go && self.task.is_none() {
+                    let files = self.clean["files"].clone();
+                    self.launch(ctx, json!({"cmd":"clean","files":files}));
+                }
+                done = close;
+            });
+            if done {
+                self.dialog.clear();
+                self.clean = Value::Null;
+            }
+            return;
+        }
         Window::new(title.clone()).id(Id::unique("prompt")).collapsible(false).resizable(false).anchor(Align2::CENTER_CENTER,Vec2::ZERO).default_width(430.).show(ctx,|ui|{
  ui.set_min_width(360.);
  let mut ok=true;

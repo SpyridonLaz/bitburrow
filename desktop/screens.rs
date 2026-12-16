@@ -472,6 +472,14 @@ impl Desktop {
                 "General",
             ))
         }
+        if profile.cleanable() {
+            actions.push((
+                "Free up space on your sources".into(),
+                "Optional. Deletes originals only after re-verifying every copy.",
+                "Delete source files…",
+                "Clean",
+            ))
+        }
         actions.push((
             format!("Explicit   ·   {} pending separately", num(profile.private)),
             "Isolated from ordinary folders and collections.",
@@ -503,7 +511,7 @@ impl Desktop {
         ScrollArea::vertical().show(&mut area, |ui| {
             for (title, note, cta, target) in actions {
                 let (_, r) = ui.allocate_space(vec2(ui.available_width() - 8., 62.));
-                let color = if target == "Explicit" { RED } else { TEAL };
+                let color = if target == "Explicit" || target == "Clean" { RED } else { TEAL };
                 line(ui, r.left(), r.top(), r.width());
                 fill(ui, rect(r.left(), r.top() + 14., 4., 34.), color);
                 label(ui, r.left() + 16., r.top() + 21., title, 16., INK);
@@ -514,7 +522,11 @@ impl Desktop {
                     cta,
                     target == "Backup" || profile.total == 0 && target == "General",
                 ) {
-                    if target == "Explicit" {
+                    if target == "Clean" {
+                        if self.task.is_none() {
+                            self.check_cleanup(ui.ctx())
+                        }
+                    } else if target == "Explicit" {
                         self.set_view(View::Explicit, "Explicit")
                     } else if target == "Backup" {
                         self.set_view(View::Folders, "General");
@@ -534,6 +546,8 @@ impl Desktop {
                 "edit" => "Saving changes…",
                 "pick" => "Choose a folder in the Windows dialog…",
                 "thumb" => "Loading preview…",
+                "cleancheck" => "Checking every original against its copy…",
+                "clean" => "Deleting verified originals…",
                 _ => "Operation in progress · Collect files",
             }
         } else if self.status.is_empty() {

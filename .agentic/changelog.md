@@ -2,6 +2,9 @@
 
 Newest first. One line per change.
 
+## 2026-12-15
+- Opt-in **Delete source files…**: engine `cleancheck`/`clean` commands, dashboard action, confirm dialog with the blocked list, per-file recheck before each delete, `desktop_cleanup` log, `removed` flag on entries.
+
 ## 2026-12-14
 - `../docs/refactor-plan.md` now wins over the 2.5 spec; superseded 2.5 ideas moved from `CLAUDE.md` to `proposed.md`. Legacy WPF stays buildable.
 - agentic-sync: 14 files added, 2 open questions answered.
