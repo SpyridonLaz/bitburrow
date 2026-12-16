@@ -1,6 +1,6 @@
 # Deployment
 
-Distributed as a portable zip through GitHub Releases on the public repo `SpyridonLaz/bitburrow`, installed by the App Suite Launcher (`../../../Projects/app-suite-launcher`).
+Distributed as a portable zip through GitHub Releases on the public repo `SpyridonLaz/bitburrow`, installed by the App Suite Launcher (`../../app-suite-launcher`).
 
 ## Release a version
 1. Set the version in `Cargo.toml` and the `bitburrow` entry of `Cargo.lock` (plain SemVer, e.g. `0.3.1`), and the first line of `README.txt`.

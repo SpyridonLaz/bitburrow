@@ -2,6 +2,14 @@
 
 Newest first. One line per change.
 
+## 2026-12-16
+- Burrows can be removed (the last one too) and the drive tidied up so only the files stay, in `<root>\BitBurrow files` (#1)
+- Scans skip nested burrows and other burrows' sources (#2)
+- Close asks: quit, or keep running in the tray; sources are checked for new files every minute, with a tray balloon (#3)
+- Removing a source takes its items off the list; new **Stop tracking…** for folders (#4)
+- Project moved from `Documents/ChatGPT/File Backup software BitBurrow` to `Projects/bit-burrow`; old copies deleted; unsaved source-cleanup work committed on branch `source-cleanup`; old preview builds, `dist/`, `dist-launcher/`, root exes and renders removed.
+- agentic-sync: 14 fixes, 2 files added (`user-flows.md`, root `AGENTS.md`), 0 open questions (launcher description → todo; source-cleanup branch parked).
+
 ## 2026-12-15
 - Nav merged into a 40px window bar (logo, Dashboard / Collect files, watcher chip, help button); footer replaced by a 24px status bar
 - Help modal (? button or F1) explains what BitBurrow does and what it promises

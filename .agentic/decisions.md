@@ -16,17 +16,23 @@ Never re-propose a rejected or superseded idea without new information.
 | 2026-12-14 | `../docs/refactor-plan.md` wins over the 2.5 spec in `../CLAUDE.md`; superseded 2.5 ideas kept in `proposed.md` | User choice |
 | 2026-12-14 | Keep the legacy WPF app buildable until the egui desktop covers tray and schedules | User choice |
 | 2026-12-15 | Mock's "Delete source files / clean up originals" not ported | Hard rule: never delete or move originals |
-| 2026-12-15 | Remove location needs ≥2 locations and only drops the profile entry; nothing on disk is touched | Never delete copies or originals |
 | 2026-12-15 | Undo covers only the latest catalog edit (not Explicit marking or "Possible explicit") and is dropped by any later edit, scan, copy or load | An old snapshot must not overwrite a newer catalog; the engine refuses to un-isolate Explicit files |
 | 2026-12-15 | Enter confirms only non-destructive dialogs | Avoid accidental removals |
-| 2026-12-15 | Remove source is a safe (non-red) action | The engine keeps every collected entry from a removed source; only watching stops |
+| 2026-12-15 | Remove source is a safe (non-red) action | Nothing on disk changes; only watching and listing stop |
 | Windows title bar above the app bar | Undecorated window; the app bar is the title bar (GitForge style), own caption buttons and resize edges. Chrome is blocked while a dialog is open, like a native modal |
 | 2026-12-15 | Tag/collection toggles: ticked for all → remove from all, else add to the rest | Matches the mock's ✓ / "k of N" states |
+| 2026-12-16 | Branch `source-cleanup` (opt-in Delete source files…) stays parked, unmerged, until its open risks in its `risks.md` (V-1, R-6, R-9..R-12) are fixed; then decide on merging | User choice; the app deleting backed-up originals conflicts with the never-delete rule |
+| 2026-12-16 | Remove location works for the last location too. By default it also removes the burrow from the drive: `.bitburrow\Backup` moves to `<root>\BitBurrow files` (`.versions` to `…\Older versions`), then only BitBurrow's own state goes (catalog, drive.id, .snapshots, .manifests, Index links, reserved .part files). Unknown files stay. A missing drive only drops the entry | User request (#1): "remove a burrow safely and only leave the files there". Copies and originals are never deleted |
+| 2026-12-16 | A scan skips, as a whole, any subfolder that is another burrow's root (holds `.bitburrow`) or another burrow's root or source; a source shared with another burrow, or containing one of ours, stays | User request (#2) |
+| 2026-12-16 | Removing a source, or **Stop tracking…** on a folder, takes its items off the list; decisions stay in `desktop_decisions` for a later re-add. Stop tracking inside a source writes an empty `.burrowignore` | User request (#4) |
+| 2026-12-16 | Closing asks: quit, or keep running in the tray (remember the choice; Shift while closing asks again). While running, a light `probe` checks the sources every minute, and new files trigger a scan plus a balloon when the window isn't in front | User request (#3); a full scan every minute would re-hash and classify everything |
 | (spec) | Physical organization / migration of real archives stays locked | `../CLAUDE.md`: no destructive migration authorized |
 
 ## Superseded
 | Was | Replaced by |
 |---|---|
+| 2026-12-15 Remove location needs ≥2 locations and only drops the profile entry | 2026-12-16 Remove location for the last one too, with optional burrow removal that keeps the files |
+| 2026-12-15 A removed source's items stay in the list | 2026-12-16 Removing a source or Stop tracking takes its items off the list |
 | Version "3.0.0-preview.1" / "3.0.0" | 0.3.0 |
 | 2.5 Index snapshots, Explorer integration, Analytics layout, timeline, People/landscape tags, tray exit | Refactor plan (ideas kept in `proposed.md`) |
 | WPF dashboard as the main UI | egui desktop (WPF kept as `-Legacy`) |

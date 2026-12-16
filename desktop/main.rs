@@ -68,6 +68,26 @@ struct Desktop {
     shown: String,
     /// Nav target held while "Discard collection" asks (true = Collect files).
     nav_to: Option<bool>,
+    /// What closing the window does (ask, quit or tray), saved beside the profiles.
+    prefs: Prefs,
+    /// The window is hidden and BitBurrow runs from the tray icon.
+    hidden: bool,
+    /// Quit was chosen: let the next close request through.
+    quitting: bool,
+    /// "Remember my choice" in the close prompt.
+    remember: bool,
+    /// "Also tidy up the drive" in the Remove location dialog.
+    tidy: bool,
+    /// Root of the burrow the engine is removing from disk; its profile goes once that succeeds.
+    retiring: Option<String>,
+    /// The once-a-minute check for new files; runs beside `task`, never blocking the UI.
+    probe: Option<Task>,
+    /// When that check last started (egui time, seconds).
+    probed_at: f64,
+    /// New files the last check reported, so the same unreadable files don't rescan every minute.
+    probe_seen: u64,
+    /// The running scan was started by the watcher or the minute check, not by the user.
+    auto_scan: bool,
 }
 struct Undo {
     text: String,
@@ -78,6 +98,7 @@ impl Desktop {
     fn new() -> Self {
         Self {
             profiles: profiles(),
+            prefs: load_prefs(),
             filter: "General".into(),
             preview: true,
             ..Default::default()
@@ -100,6 +121,8 @@ impl Desktop {
     }
     fn load(&mut self, ctx: &Context) {
         self.watch = None;
+        self.probe = None;
+        self.probe_seen = 0;
         self.dirty = false;
         self.open_review = false;
         self.review_banner = false;
@@ -116,8 +139,15 @@ impl Desktop {
         if self.task.is_some() {
             return;
         }
-        v["root"] = json!(self.profile().root);
+        // The user's task wins over the minute check: stop it rather than share the catalog.
+        if let Some(probe) = self.probe.take() {
+            let _ = probe.tx.send("cancel".into());
+        }
+        if v.get("root").is_none() {
+            v["root"] = json!(self.profile().root);
+        }
         v["sources"] = json!(self.profile().sources);
+        v["exclude"] = json!(exclusions(&self.profiles, self.idx));
         self.task = Some(engine(v, ctx.clone()));
         ctx.request_repaint()
     }
@@ -183,26 +213,109 @@ impl Desktop {
         self.reset_tree()
     }
     fn scan(&mut self, ctx: &Context) {
+        self.scan_dropping(ctx, &[])
+    }
+    /// Scan; items under `drop` leave the list even when they are outside every source.
+    fn scan_dropping(&mut self, ctx: &Context, drop: &[String]) {
         self.status.clear();
         self.dirty = false;
-        self.launch(ctx, json!({"cmd":"scan"}))
+        self.auto_scan = false;
+        self.launch(ctx, json!({"cmd":"scan","drop":drop}))
+    }
+    fn watch_request(&self) -> Value {
+        json!({"cmd":"watch","root":self.profile().root,"sources":self.profile().sources,
+            "exclude":exclusions(&self.profiles, self.idx)})
+    }
+    /// (Re)starts the watcher for the current profile when its request changed.
+    fn ensure_watch(&mut self, ctx: &Context) {
+        let request = self.watch_request();
+        if self.watch.as_ref().is_none_or(|watch| watch.request != request) {
+            self.watch = Some(engine(request, ctx.clone()));
+            if self.hidden
+                && let Some(w) = &self.watch
+            {
+                let _ = w.tx.send("tray on".into());
+            }
+        }
+    }
+    /// Hides the window; the watcher's tray icon brings it back.
+    fn to_tray(&mut self, ctx: &Context) {
+        self.ensure_watch(ctx);
+        if let Some(w) = &self.watch {
+            let _ = w.tx.send("tray on".into());
+        }
+        self.hidden = true;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(false));
+    }
+    fn show_window(&mut self, ctx: &Context) {
+        if self.hidden
+            && let Some(w) = &self.watch
+        {
+            let _ = w.tx.send("tray off".into());
+        }
+        self.hidden = false;
+        ctx.send_viewport_cmd(ViewportCommand::Visible(true));
+        ctx.send_viewport_cmd(ViewportCommand::Minimized(false));
+        ctx.send_viewport_cmd(ViewportCommand::Focus);
+    }
+    fn quit(&mut self, ctx: &Context) {
+        self.quitting = true;
+        ctx.send_viewport_cmd(ViewportCommand::Close);
+    }
+    /// Closing asks once (or follows the remembered choice); Shift while closing always asks.
+    fn close_requests(&mut self, ctx: &Context) {
+        if !ctx.input(|i| i.viewport().close_requested()) || self.quitting {
+            return;
+        }
+        let ask = ctx.input(|i| i.modifiers.shift) || !matches!(self.prefs.on_close.as_str(), "quit" | "tray");
+        if !ask && self.prefs.on_close == "quit" {
+            self.quitting = true;
+            return;
+        }
+        ctx.send_viewport_cmd(ViewportCommand::CancelClose);
+        if ask {
+            self.show_window(ctx);
+            self.remember = false;
+            self.dialog = "Close BitBurrow".into();
+        } else {
+            self.to_tray(ctx);
+        }
     }
     fn monitor(&mut self, ctx: &Context) {
+        let mut show = false;
+        let mut quit = false;
         if let Some(t) = &self.watch {
             while let Ok(event) = t.rx.try_recv() {
                 match event["kind"].as_str() {
                     Some("changed") => self.dirty = true,
-                    Some("review") => self.open_review = true,
+                    Some("review") => {
+                        self.open_review = true;
+                        show = true
+                    }
+                    Some("show") => show = true,
+                    Some("quit") => quit = true,
                     Some("exit") => {
                         self.watch = None;
                         self.status =
                             "Monitoring stopped. Check source access and scan again.".into();
-                        return;
+                        // Without a watcher there is no tray icon to come back from.
+                        show = self.hidden;
+                        break;
                     }
                     _ => {}
                 }
             }
         }
+        if quit {
+            self.quit(ctx);
+            return;
+        }
+        if show {
+            self.show_window(ctx)
+        }
+        // Check the sources for new files once a minute, in the window or from the tray.
+        let now = ctx.input(|i| i.time);
+        ctx.request_repaint_after(std::time::Duration::from_secs(60));
         if self.task.is_some() || self.builder.is_some() || !self.dialog.is_empty() {
             return;
         }
@@ -212,7 +325,57 @@ impl Desktop {
             self.review_banner = true;
         }
         if self.dirty {
-            self.scan(ctx)
+            self.scan(ctx);
+            self.auto_scan = true;
+        } else if self.probe.is_none() && now - self.probed_at >= 60. && !self.profile().root.is_empty() {
+            self.probed_at = now;
+            let request = json!({"cmd":"probe","root":self.profile().root,"sources":self.profile().sources,
+                "exclude":exclusions(&self.profiles, self.idx)});
+            self.probe = Some(engine(request, ctx.clone()));
+        }
+    }
+    /// Collects the minute check's reply; an error just waits for the next minute.
+    fn receive_probe(&mut self, ctx: &Context) {
+        let Some(t) = self.probe.as_mut() else { return };
+        let mut done = false;
+        while let Ok(msg) = t.rx.try_recv() {
+            match msg["kind"].as_str().unwrap_or("") {
+                "probe" => t.progress = msg,
+                "error" => t.error = "failed".into(),
+                "exit" => {
+                    done = true;
+                    break;
+                }
+                _ => {}
+            }
+        }
+        if !done {
+            return;
+        }
+        let t = self.probe.take().unwrap();
+        // A probe for a profile the user has since left says nothing about the current one.
+        if !t.error.is_empty() || t.request["root"] != json!(self.profile().root) {
+            return;
+        }
+        self.probed(ctx, &t)
+    }
+    /// Forgets profile `target` (nothing on disk changes). The last one gives way to the default list.
+    fn forget_profile(&mut self, ctx: &Context, target: usize) {
+        if target >= self.profiles.len() {
+            return;
+        }
+        let (idx, current) = index_after_remove(self.idx, target, self.profiles.len());
+        self.profiles.remove(target);
+        if self.profiles.is_empty() {
+            self.profiles = default_profiles();
+        }
+        self.idx = idx.min(self.profiles.len() - 1);
+        self.store();
+        if current {
+            self.watch = None;
+            self.set_view(View::Folders, "General");
+            self.collect = false;
+            self.load(ctx)
         }
     }
     fn add_source(&mut self, ctx: &Context, path: String) {
@@ -288,7 +451,30 @@ impl Desktop {
         if t.cmd == "thumb" {
             return;
         }
+        if t.cmd == "retire" {
+            let root = self.retiring.take().unwrap_or_default();
+            if !t.error.is_empty() {
+                self.status = format!("The burrow was not removed: {}", t.error);
+                return;
+            }
+            let name = self
+                .profiles
+                .iter()
+                .find(|p| p.root.eq_ignore_ascii_case(&root))
+                .map_or(String::new(), |p| p.name.clone());
+            if let Some(i) = self.profiles.iter().position(|p| p.root.eq_ignore_ascii_case(&root)) {
+                self.forget_profile(ctx, i);
+            }
+            let kept = t.progress["kept"].as_str().unwrap_or_default();
+            self.status = if kept.is_empty() {
+                format!("Removed {name}. There were no copies to keep.")
+            } else {
+                format!("Removed {name}. Your copies are kept in {kept}.")
+            };
+            return;
+        }
         if !t.error.is_empty() {
+            self.auto_scan = false;
             self.status = t.error;
             self.picked.clear();
             if t.cmd == "edit" {
@@ -340,27 +526,24 @@ impl Desktop {
         let prior = self.current.as_ref().map(|r| r.key.clone());
         let skipped = t.progress["skips"].as_u64().unwrap_or(0);
         let errors = t.progress["errors"].as_u64().unwrap_or(0);
-        if matches!(t.cmd.as_str(), "scan" | "standalone") {
+        if matches!(t.cmd.as_str(), "scan" | "standalone" | "untrack") {
             self.scan_errors = errors;
         }
+        let fresh = if t.cmd == "scan" && std::mem::take(&mut self.auto_scan) {
+            count_new(&self.files, &t.result)
+        } else {
+            0
+        };
         self.files = t.result;
         self.folders = t.folders;
         self.choices = choices(&self.files, &self.folders);
         let old_held = self.profile().held;
         self.profiles[self.idx].stats(&self.files);
         self.store();
-        if matches!(t.cmd.as_str(), "standalone" | "scan")
+        if matches!(t.cmd.as_str(), "standalone" | "scan" | "untrack")
             || t.cmd == "load" && !self.files.is_empty()
         {
-            let request =
-                json!({"cmd":"watch","root":self.profile().root,"sources":self.profile().sources});
-            if self
-                .watch
-                .as_ref()
-                .is_none_or(|watch| watch.request != request)
-            {
-                self.watch = Some(engine(request, ctx.clone()));
-            }
+            self.ensure_watch(ctx);
             if self.profile().held > old_held
                 && let Some(w) = &self.watch
             {
@@ -381,7 +564,22 @@ impl Desktop {
                 self.selected.insert(i);
             }
         }
+        if fresh > 0 {
+            // A balloon only when the user isn't looking at the window already.
+            let away = self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true));
+            if away && let Some(w) = &self.watch {
+                let _ = w.tx.send(format!("found {fresh}"));
+            }
+        }
         self.status = match t.cmd.as_str() {
+            "scan" if fresh > 0 => format!(
+                "{} new file{} found    ·    {} files    ·    {} on hold",
+                num(fresh),
+                if fresh == 1 { "" } else { "s" },
+                num(self.files.len()),
+                self.profile().held
+            ),
+            "untrack" => format!("Stopped tracking the folder    ·    {} files", num(self.files.len())),
             "scan" | "standalone" => format!(
                 "Scan complete    ·    {} files    ·    {} on hold    ·    {skipped} skipped    ·    {errors} errors",
                 num(self.files.len()),
@@ -394,6 +592,24 @@ impl Desktop {
             "edit" => "Changes saved to the local catalog.".into(),
             _ => std::mem::take(&mut self.status),
         };
+    }
+    /// The minute check came back: rescan (which classifies and lists the files) only when it
+    /// found files it didn't report last time.
+    fn probed(&mut self, ctx: &Context, t: &Task) {
+        let found = t.progress["found"].as_u64().unwrap_or(0);
+        let again = found > 0 && found != self.probe_seen;
+        self.probe_seen = found;
+        if again {
+            if self.task.is_some() || self.builder.is_some() || !self.dialog.is_empty() {
+                // Busy: the next idle frame scans, as for a watcher change.
+                self.dirty = true;
+                return;
+            }
+            let status = std::mem::take(&mut self.status);
+            self.scan(ctx);
+            self.auto_scan = true;
+            self.status = status;
+        }
     }
     fn edit(&mut self, ctx: &Context, items: Vec<FileItem>, folders: Vec<String>) {
         // A newer edit makes the older snapshot stale; callers that are undoable set a fresh one after this.
@@ -460,7 +676,7 @@ impl Desktop {
         match action.as_str() {
             "Backup" => self.copy_dialog(ctx, true, false),
             "Copy to" => self.copy_dialog(ctx, true, true),
-            "Standalone" | "Remove Standalone" => {
+            "Standalone" | "Remove Standalone" | "Stop tracking" => {
                 if let Some(r) = &self.current {
                     self.value = r.key.replace("\\\\", "\\");
                     self.dialog = action;
@@ -615,11 +831,13 @@ impl Desktop {
             "Mark as Explicit" => (format!("Mark {} {} as Explicit?", num(n), word(n)), "Mark as Explicit".into(), true),
             "Unmark as Explicit" => (format!("Move {} {} back to Review?", num(n), word(n)), "Move to Review (Enter)".into(), false),
             "Remove source" => (format!("Stop watching {}?", self.value), "Remove source (Enter)".into(), false),
+            "Stop tracking" => (format!("Stop tracking {}?", leaf(&self.value)), "Stop tracking (Enter)".into(), false),
+            "Close BitBurrow" => ("Close BitBurrow or keep it running?".into(), "Keep running in the tray (Enter)".into(), false),
             "Discard collection" => ("Discard this collection?".into(), "Discard".into(), true),
             "Rename location" => ("Rename backup location".into(), "Rename (Enter)".into(), false),
             "Remove location" => (
                 format!("Remove backup location “{}”?", self.profiles.get(self.target).map_or("", |p| p.name.as_str())),
-                "Remove location".into(),
+                if self.tidy { "Remove burrow".into() } else { "Remove location".into() },
                 true,
             ),
             "Rename" => ("Rename the copy".into(), "Save (Enter)".into(), false),
@@ -629,9 +847,10 @@ impl Desktop {
         let amber_bg = Color32::from_rgb(253, 246, 232);
         let amber_line = Color32::from_rgb(232, 201, 140);
         let amber_ink = Color32::from_rgb(122, 78, 6);
-        let mut ok = idle || matches!(title.as_str(), "Discard collection" | "Rename location");
+        let mut ok = idle || matches!(title.as_str(), "Discard collection" | "Rename location" | "Close BitBurrow");
         let mut confirm = false;
         let mut cancel = false;
+        let mut quit = false;
         let modal = Modal::new(Id::unique("bitburrow-dialog"))
             .frame(
                 Frame::new()
@@ -780,7 +999,7 @@ impl Desktop {
                         muted(
                             ui,
                             &format!(
-                                "BitBurrow stops watching this folder. The {} {} already collected from it stay in the catalog with their collections and decisions.",
+                                "BitBurrow stops watching this folder, and the {} {} collected from it leave the list. Their collections and decisions are remembered in case you add the folder again.",
                                 num(count),
                                 word(count)
                             ),
@@ -814,11 +1033,59 @@ impl Desktop {
                     }
                     "Remove location" => {
                         let root = self.profiles.get(self.target).map_or(String::new(), |p| p.root.clone());
+                        let present = !root.is_empty() && std::path::Path::new(&root).join(".bitburrow").is_dir();
+                        if !present {
+                            self.tidy = false
+                        }
                         muted(ui, "BitBurrow forgets this backup location and stops showing it on the dashboard.");
+                        ui.add_enabled(
+                            present,
+                            Checkbox::new(&mut self.tidy, "Also remove the burrow from the drive and keep only the files"),
+                        )
+                        .on_disabled_hover_text("The drive isn't connected or holds no burrow, so only the entry goes.");
+                        if self.tidy {
+                            muted(
+                                ui,
+                                &format!(
+                                    "Your copies (and older versions) move out of the hidden .bitburrow folder into “{}\\BitBurrow files” as plain folders. Then the catalog, drive ID, snapshots, saved standalone structures and index links are deleted. Files BitBurrow doesn't know stay.",
+                                    root.trim_end_matches('\\')
+                                ),
+                            );
+                            muted(
+                                ui,
+                                "Older versions keep their content-hash names, since the catalog that maps them to file names goes. Explicit copies become ordinary folders too. Your source folders are never touched.",
+                            );
+                        } else {
+                            muted(
+                                ui,
+                                &format!("Nothing on the drive changes: everything in {root} stays where it is."),
+                            );
+                        }
+                    }
+                    "Stop tracking" => {
+                        let count = self.files_in(&self.value);
+                        let inside = self.profile().sources.iter().any(|s| same_or_under(&self.value, s));
+                        ui.add(Label::new(RichText::new(&self.value).size(13.5)).wrap());
                         muted(
                             ui,
-                            &format!("Removing never deletes copied files: everything already in {root} stays where it is."),
+                            &if inside {
+                                format!(
+                                    "BitBurrow puts a .burrowignore file in this folder so scans skip it from now on, and its {} {} leave the list. Delete that file to track the folder again.",
+                                    num(count),
+                                    word(count)
+                                )
+                            } else {
+                                format!("Its {} {}, left over from a removed source, leave the list.", num(count), word(count))
+                            },
                         );
+                        muted(ui, &format!("Nothing is deleted: the originals and the copies on {profile} stay where they are."));
+                    }
+                    "Close BitBurrow" => {
+                        muted(
+                            ui,
+                            "In the tray, BitBurrow keeps watching your sources, checks them for new files every minute and tells you when it finds some.",
+                        );
+                        ui.checkbox(&mut self.remember, "Remember my choice (hold Shift while closing to see this again)");
                     }
                     _ => {
                         muted(
@@ -848,6 +1115,9 @@ impl Desktop {
                         {
                             confirm = true
                         }
+                        if title == "Close BitBurrow" && ui.button("Quit BitBurrow").clicked() {
+                            quit = true
+                        }
                         let cancel_label = if discard { "Keep editing (Esc)" } else { "Cancel (Esc)" };
                         let b = if discard {
                             Button::new(RichText::new(cancel_label).color(WHITE)).fill(TEAL)
@@ -870,7 +1140,14 @@ impl Desktop {
         if enter_confirms(danger, fresh, ok, cancel) && ctx.input(|i| i.key_pressed(Key::Enter)) {
             confirm = true
         }
-        if confirm {
+        if quit {
+            if self.remember {
+                self.prefs.on_close = "quit".into();
+                store_prefs(&self.prefs)
+            }
+            self.dialog.clear();
+            self.quit(ctx)
+        } else if confirm {
             self.confirm_dialog(ctx, &title);
             self.dialog.clear()
         } else if cancel {
@@ -881,6 +1158,14 @@ impl Desktop {
         if self.dialog.is_empty() {
             self.shown.clear()
         }
+    }
+    /// Stops watching the source in `value`; its items leave the list (decisions are kept).
+    fn remove_source(&mut self, ctx: &Context) {
+        let value = self.value.clone();
+        let p = &mut self.profiles[self.idx];
+        p.sources.retain(|s| !s.trim_end_matches('\\').eq_ignore_ascii_case(value.trim_end_matches('\\')));
+        self.store();
+        self.scan_dropping(ctx, &[value])
     }
     fn confirm_dialog(&mut self, ctx: &Context, title: &str) {
         let mut files = self.selection();
@@ -897,12 +1182,22 @@ impl Desktop {
                     self.edit(ctx, vec![], vec![path])
                 }
             }
-            "Remove source" => {
+            "Remove source" => self.remove_source(ctx),
+            "Stop tracking" => {
                 let value = self.value.clone();
-                let p = &mut self.profiles[self.idx];
-                p.sources.retain(|s| !s.eq_ignore_ascii_case(&value));
-                self.store();
-                self.scan(ctx)
+                if self.profile().sources.iter().any(|s| s.trim_end_matches('\\').eq_ignore_ascii_case(value.trim_end_matches('\\'))) {
+                    self.remove_source(ctx)
+                } else {
+                    self.status.clear();
+                    self.launch(ctx, json!({"cmd":"untrack","paths":[value]}))
+                }
+            }
+            "Close BitBurrow" => {
+                if self.remember {
+                    self.prefs.on_close = "tray".into();
+                    store_prefs(&self.prefs)
+                }
+                self.to_tray(ctx)
             }
             "Discard collection" => {
                 self.builder = None;
@@ -917,16 +1212,19 @@ impl Desktop {
                 }
             }
             "Remove location" => {
-                // Only the profile entry goes; nothing on disk is touched.
-                if self.profiles.len() > 1 && self.target < self.profiles.len() {
-                    let (idx, current) = index_after_remove(self.idx, self.target, self.profiles.len());
-                    self.profiles.remove(self.target);
-                    self.idx = idx;
-                    self.store();
-                    if current {
-                        self.load(ctx)
-                    }
+                let Some(root) = self.profiles.get(self.target).map(|p| p.root.clone()) else { return };
+                if !self.tidy {
+                    // Only the profile entry goes; nothing on disk is touched.
+                    return self.forget_profile(ctx, self.target);
                 }
+                // The engine clears the drive first; the entry goes only once that succeeded.
+                if self.profile().root.eq_ignore_ascii_case(&root) {
+                    self.watch = None;
+                    self.probe = None;
+                }
+                self.retiring = Some(root.clone());
+                self.status = "Removing the burrow from the drive…".into();
+                self.launch(ctx, json!({"cmd":"retire","root":root}))
             }
             _ => {
                 let before = files.clone();
@@ -1034,6 +1332,13 @@ fn setup(ctx: &Context) {
     });
 }
 impl eframe::App for Desktop {
+    /// Runs every frame, also while the window is hidden in the tray (then `ui` is skipped).
+    fn logic(&mut self, ctx: &Context, _: &mut eframe::Frame) {
+        self.receive(ctx);
+        self.receive_probe(ctx);
+        self.monitor(ctx);
+        self.close_requests(ctx);
+    }
     fn ui(&mut self, ui: &mut Ui, _: &mut eframe::Frame) {
         self.draw(ui)
     }

@@ -284,8 +284,6 @@ impl Desktop {
     }
     pub(super) fn draw(&mut self, ui: &mut Ui) {
         let ctx = ui.ctx().clone();
-        self.receive(&ctx);
-        self.monitor(&ctx);
         let w = ui.max_rect().width();
         let h = ui.max_rect().height();
         fill(ui, ui.max_rect(), BG);
@@ -878,7 +876,6 @@ impl Desktop {
         let mut change = None;
         let mut menu_action: Option<(usize, &str)> = None;
         let busy = self.task.is_some();
-        let several = self.profiles.len() > 1;
         ScrollArea::vertical().show(&mut bars, |ui| {
             for (i, p) in self.profiles.iter().enumerate() {
                 let (r, resp) =
@@ -925,19 +922,15 @@ impl Desktop {
                     ui.separator();
                     let remove = ui
                         .add_enabled(
-                            several && !busy,
+                            !busy,
                             Button::new(RichText::new("Remove location…").color(RED)),
                         )
-                        .on_disabled_hover_text(if busy {
-                            "Wait for the current task to finish"
-                        } else {
-                            "You need at least one backup location"
-                        });
+                        .on_disabled_hover_text("Wait for the current task to finish");
                     if remove.clicked() {
                         menu_action = Some((i, "Remove location"));
                     }
                     ui.label(
-                        RichText::new("Removing never deletes copied files")
+                        RichText::new("Your copies always stay on the drive")
                             .size(11.)
                             .color(MUTED),
                     );
@@ -975,6 +968,8 @@ impl Desktop {
                 }
                 _ => {
                     self.target = i;
+                    // Tidying up the drive is the default; the dialog turns it off for a missing drive.
+                    self.tidy = true;
                     self.dialog = what.into();
                 }
             }
@@ -1821,6 +1816,10 @@ impl Desktop {
                                 };
                                 if ui.button(a).clicked() {
                                     self.action = a.into();
+                                    ui.close()
+                                }
+                                if ui.button("Stop tracking…").clicked() {
+                                    self.action = "Stop tracking".into();
                                     ui.close()
                                 }
                             }

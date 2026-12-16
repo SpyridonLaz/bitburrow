@@ -304,7 +304,6 @@ pub fn known_folder(id: &windows_sys::core::GUID) -> Option<PathBuf> {
     None
 }
 pub fn profiles() -> Vec<Profile> {
-    use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, FOLDERID_Profile};
     if let Some(settings) = config()
         && let Ok(data) = std::fs::read(settings)
         && let Ok(p) = serde_json::from_slice::<Vec<Profile>>(&data)
@@ -312,6 +311,11 @@ pub fn profiles() -> Vec<Profile> {
     {
         return p;
     }
+    default_profiles()
+}
+/// The starting list when no backup location is saved, or after the last one is removed.
+pub fn default_profiles() -> Vec<Profile> {
+    use windows_sys::Win32::UI::Shell::{FOLDERID_Downloads, FOLDERID_Profile};
     // An empty root prompts the user to select a location. Never default to the CWD.
     let root = known_folder(&FOLDERID_Downloads)
         .or_else(|| known_folder(&FOLDERID_Profile).map(|p| p.join("Downloads")))
@@ -597,12 +601,72 @@ pub fn tag_choices(files: &[FileItem]) -> Vec<String> {
 pub fn ready_bytes(files: &[FileItem]) -> u64 {
     files.iter().filter(|f| !f.verified && !f.private() && !f.held()).map(|f| f.bytes).sum()
 }
-/// Current profile index after removing profile `target` from a list of `len` (len >= 2).
-/// Returns (new index, whether the removed profile was the current one).
+/// Current profile index after removing profile `target` from a list of `len` (len >= 1).
+/// Returns (new index, whether the removed profile was the current one). Removing the only
+/// profile gives index 0; the caller then refills the list with `default_profiles()`.
 pub fn index_after_remove(idx: usize, target: usize, len: usize) -> (usize, bool) {
     let current = target == idx;
     let idx = if target < idx { idx - 1 } else { idx };
-    (idx.min(len - 2), current)
+    (idx.min(len.saturating_sub(2)), current)
+}
+/// Folders the engine must leave out when scanning or watching profile `idx`: every other
+/// burrow's root and sources. The engine keeps only those inside this burrow's sources.
+pub fn exclusions(profiles: &[Profile], idx: usize) -> Vec<String> {
+    let own = profiles.get(idx).map(|p| p.root.trim_end_matches('\\').to_lowercase());
+    let mut out: Vec<String> = Vec::new();
+    for (i, p) in profiles.iter().enumerate() {
+        if i == idx {
+            continue;
+        }
+        for path in std::iter::once(&p.root).chain(p.sources.iter()) {
+            let key = path.trim_end_matches('\\').to_lowercase();
+            if key.is_empty() || Some(&key) == own.as_ref() {
+                continue;
+            }
+            if !out.iter().any(|x| x.trim_end_matches('\\').to_lowercase() == key) {
+                out.push(path.clone())
+            }
+        }
+    }
+    out
+}
+/// Files in `new` whose path is not in `old` (case-insensitive): what an automatic scan found.
+pub fn count_new(old: &[FileItem], new: &[FileItem]) -> usize {
+    let known: std::collections::HashSet<String> = old.iter().map(|f| f.path.to_lowercase()).collect();
+    new.iter().filter(|f| !known.contains(&f.path.to_lowercase())).count()
+}
+/// Whether `path` is `folder` itself or lies below it (case-insensitive, trailing slashes ignored).
+pub fn same_or_under(path: &str, folder: &str) -> bool {
+    let p = path.trim_end_matches('\\').to_lowercase();
+    let f = folder.trim_end_matches('\\').to_lowercase();
+    !f.is_empty() && (p == f || p.starts_with(&format!("{f}\\")))
+}
+/// What closing the window does: "" asks, "quit" exits, "tray" keeps running in the tray.
+#[derive(Clone, Serialize, Deserialize, Default)]
+#[serde(default)]
+pub struct Prefs {
+    pub on_close: String,
+}
+fn prefs_path() -> Option<PathBuf> {
+    config().map(|c| c.with_file_name("desktop-prefs.json"))
+}
+pub fn load_prefs() -> Prefs {
+    prefs_path()
+        .and_then(|p| std::fs::read(p).ok())
+        .and_then(|d| serde_json::from_slice(&d).ok())
+        .unwrap_or_default()
+}
+pub fn store_prefs(prefs: &Prefs) {
+    let Some(path) = prefs_path() else { return };
+    if let Some(dir) = path.parent() {
+        let _ = std::fs::create_dir_all(dir);
+    }
+    if let Ok(data) = serde_json::to_vec_pretty(prefs) {
+        let tmp = path.with_extension("tmp");
+        if std::fs::write(&tmp, data).is_ok() {
+            let _ = std::fs::rename(tmp, path);
+        }
+    }
 }
 /// Whether Enter confirms a dialog: safe dialogs only, never on the frame the dialog opened,
 /// never when the confirm button is disabled or Cancel was pressed.
@@ -836,5 +900,86 @@ mod tests {
         assert!(!enter_confirms(false, true, true, false));
         assert!(!enter_confirms(false, false, false, false));
         assert!(!enter_confirms(false, false, true, true));
+    }
+
+    fn prof(root: &str, sources: &[&str]) -> Profile {
+        Profile { root: root.into(), sources: sources.iter().map(|s| s.to_string()).collect(), ..Default::default() }
+    }
+    fn fi(path: &str) -> FileItem {
+        FileItem { path: path.into(), ..Default::default() }
+    }
+    #[test]
+    fn index_after_remove_single_profile_does_not_underflow() {
+        assert_eq!(index_after_remove(0, 0, 1), (0, true));
+    }
+    #[test]
+    fn exclusions_lists_other_roots_and_sources_only() {
+        let p = vec![prof("C:\\A", &["C:\\Sa"]), prof("D:\\B", &["D:\\Sb", "D:\\Sc"])];
+        assert_eq!(exclusions(&p, 0), vec!["D:\\B", "D:\\Sb", "D:\\Sc"]);
+        assert_eq!(exclusions(&p, 1), vec!["C:\\A", "C:\\Sa"]);
+    }
+    #[test]
+    fn exclusions_dedupes_case_insensitively_and_ignores_slashes() {
+        let p = vec![prof("C:\\A", &[]), prof("D:\\B", &["D:\\S", "d:\\s\\"]), prof("E:\\C", &["D:\\S"])];
+        assert_eq!(exclusions(&p, 0), vec!["D:\\B", "D:\\S", "E:\\C"]);
+    }
+    #[test]
+    fn exclusions_skips_empty_and_paths_equal_to_current_root() {
+        let p = vec![prof("C:\\A", &[]), prof("", &["", "c:\\a\\", "D:\\S"])];
+        assert_eq!(exclusions(&p, 0), vec!["D:\\S"]);
+    }
+    #[test]
+    fn exclusions_with_out_of_range_index_or_single_profile() {
+        let p = vec![prof("C:\\A", &["C:\\S"])];
+        assert!(exclusions(&p, 0).is_empty());
+        assert_eq!(exclusions(&p, 5), vec!["C:\\A", "C:\\S"]);
+    }
+    #[test]
+    fn count_new_counts_paths_missing_from_old_case_insensitively() {
+        let old = vec![fi("C:\\x\\a.txt"), fi("C:\\x\\b.txt")];
+        let new = vec![fi("c:\\X\\A.TXT"), fi("C:\\x\\b.txt"), fi("C:\\x\\c.txt")];
+        assert_eq!(count_new(&old, &new), 1);
+    }
+    #[test]
+    fn count_new_handles_empty_lists_and_removals() {
+        assert_eq!(count_new(&[], &[fi("a"), fi("b")]), 2);
+        assert_eq!(count_new(&[fi("a")], &[]), 0);
+        assert_eq!(count_new(&[fi("a"), fi("b")], &[fi("a")]), 0);
+    }
+    #[test]
+    fn same_or_under_matches_folder_itself_and_descendants() {
+        assert!(same_or_under("C:\\Photos", "C:\\Photos"));
+        assert!(same_or_under("C:\\Photos\\2020\\a.jpg", "C:\\Photos"));
+        assert!(same_or_under("c:\\PHOTOS\\a.jpg", "C:\\photos"));
+    }
+    #[test]
+    fn same_or_under_ignores_trailing_slashes() {
+        assert!(same_or_under("C:\\Photos\\", "C:\\Photos"));
+        assert!(same_or_under("C:\\Photos", "C:\\Photos\\"));
+        assert!(same_or_under("C:\\Photos\\a.jpg", "C:\\Photos\\"));
+    }
+    #[test]
+    fn same_or_under_rejects_sibling_prefix_and_parent() {
+        assert!(!same_or_under("C:\\Photos2\\a.jpg", "C:\\Photos"));
+        assert!(!same_or_under("C:\\Photos2", "C:\\Photos"));
+        assert!(!same_or_under("C:\\", "C:\\Photos"));
+    }
+    #[test]
+    fn same_or_under_empty_folder_is_false() {
+        assert!(!same_or_under("C:\\Photos", ""));
+        assert!(!same_or_under("", ""));
+        assert!(!same_or_under("C:\\Photos", "\\"));
+    }
+    #[test]
+    fn prefs_default_on_close_is_empty_and_missing_field_deserializes() {
+        assert_eq!(Prefs::default().on_close, "");
+        let p: Prefs = serde_json::from_str("{}").unwrap();
+        assert_eq!(p.on_close, "");
+    }
+    #[test]
+    fn prefs_round_trip_keeps_on_close() {
+        let p = Prefs { on_close: "tray".into() };
+        let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(q.on_close, "tray");
     }
 }
