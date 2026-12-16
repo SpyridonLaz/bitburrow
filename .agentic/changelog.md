@@ -2,6 +2,8 @@
 
 Newest first. One line per change.
 
+## 2026-12-16 (branch source-cleanup)
+- Merged main into `source-cleanup`; fixed cleanup risks CV-1/CV-2 (no private names in walk errors), CR-9 (a new file at a cleaned path no longer evicts the deleted original: it is listed as "<name> (deleted original)"), CR-10 (cleaned Explicit files can leave Explicit), CR-12 (originals with extra data streams are kept), CR-13 (cleaned originals stay listed when their folder is untracked), CR-14 (restored originals are not listed twice); cleanup tests 7, 17–26 (321 checks)
 ## 2026-12-15
 - Opt-in **Delete source files…**: engine `cleancheck`/`clean` commands, dashboard action, confirm dialog with the blocked list, per-file recheck before each delete, `desktop_cleanup` log, `removed` flag on entries.
 ## 2026-12-16

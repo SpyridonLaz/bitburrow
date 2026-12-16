@@ -4,6 +4,8 @@
 - [ ] Install BitBurrow 0.5.0 through the App Suite Launcher and confirm it starts
 
 ## Next
+- [ ] Fix CR-16 (pre-existing, HIGH): a file changed after its first backup can never be copied again ("Conflict or failed verification"); blocks cleanup of reused camera names
+- [ ] Skeptic re-check of the CR-13/CR-14/CV-2/CR-15 follow-up fixes, then decide on merging `source-cleanup` into main
 - [ ] Walk **Delete source files…** on disposable data only: corrupt copy, changed original, missing copy, held file, unscanned file, cancel mid-run
 - [ ] Cleaned-up files stay listed in the Folders tree as backed-up entries; decide whether to mark or hide them
 - [ ] Trim `../launcher-entry.json` (description + features) and `../README.md` to what 0.5.0 does: no timeline, storage analytics or duplicate review yet (user choice 2026-12-16)

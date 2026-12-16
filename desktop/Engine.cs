@@ -209,8 +209,16 @@ static class Engine {
         // their folder; dropped items' decisions stay in desktop_decisions for a later re-add.
         foreach(var f in previous.Values)
             if(!roots.Any(p=>Under(f.path,p))&&!r.drop.Any(d=>Under(f.path,d)))all[f.path]=f;
-            // An original deleted by source cleanup stays listed through its verified copy.
-            else if(f.removed&&!all.ContainsKey(f.path)&&!File.Exists(f.path))all[f.path]=f;
+            // An original deleted by source cleanup stays listed through its verified copy. When a new
+            // file now sits at its path (cameras reuse IMG_0001.JPG), it moves to a free listing name.
+            // Kept even when its folder is dropped: the original is gone, so a re-add could never bring it back.
+            else if(f.removed){
+                Entry live;
+                // The original came back with the same bytes (restored from its copy): the live entry replaces it.
+                if(all.TryGetValue(f.path,out live)&&!live.removed&&live.hash==f.hash)continue;
+                if(all.ContainsKey(f.path)||File.Exists(f.path)||Directory.Exists(f.path))f.path=Retired(f.path,all);
+                all[f.path]=f;
+            }
         IsolateMatches(all.Values);
         foreach(var group in all.Values.Where(f=>f.group!="").GroupBy(f=>f.group,cmp)){
             if(group.Any(f=>f.category=="Explicit"))foreach(var f in group)Isolate(f);
@@ -229,16 +237,36 @@ static class Engine {
         });
         SendLibrary();
     }
+    // Listing name for a deleted original whose path a new file took: "IMG_0001 (deleted original).JPG",
+    // then "(deleted original 2)"… Never a name in the catalog or on disk. Only the listing changes:
+    // the copy link (target) and the cleanup log keep pointing at the real copy and original path.
+    static string Retired(string path,Dictionary<string,Entry> all){
+        string dir=Path.GetDirectoryName(path),stem=Path.GetFileNameWithoutExtension(path),ext=Path.GetExtension(path);
+        if(stem.EndsWith(")")){
+            int at=stem.LastIndexOf(" (deleted original",StringComparison.Ordinal);
+            if(at>0)stem=stem.Substring(0,at);
+        }
+        for(int i=1;;i++){
+            string candidate=Path.Combine(dir,stem+(i==1?" (deleted original)":" (deleted original "+i+")")+ext);
+            if(!all.ContainsKey(candidate)&&!File.Exists(candidate)&&!Directory.Exists(candidate))return candidate;
+        }
+    }
     static void Edit(Request r){
         db.Transaction(()=>{
             foreach(var folder in r.folders)db.Query("INSERT OR IGNORE INTO desktop_folders VALUES(?)",Library.Branch(folder));
             var hidden=new HashSet<string>();
             foreach(var edit in r.files){
                 var f=Find(edit.path);
-                // Catalog-only edits are fine for a deleted original; Review would drop the link to its only copy.
-                if(f.removed&&edit.category=="Review")throw new IOException("This original was deleted after backup. Its copy is kept in the backup folder and can't go back to review.");
                 if(f.hash!=edit.hash||f.group!="")throw new IOException("Selection changed or protected.");
-                if(f.category=="Explicit"&&edit.category!="Explicit"&&edit.category!="Review")throw new IOException("Review isolated items first.");
+                // A deleted original has nothing left to review, and Review would drop the link to its only
+                // copy. So for it, Review means: leave Explicit for its usual category, or keep the category it has.
+                // Catalog labels only: its copy never moves.
+                if(f.removed&&edit.category=="Review"){
+                    if(f.category=="Explicit"){edit.category=Scanner.Category(f.path);edit.reason="Manual";}
+                    else {edit.category=f.category;edit.reason=f.reason;}
+                }
+                if(f.category=="Explicit"&&edit.category!="Explicit"&&edit.category!="Review"&&!f.removed)throw new IOException("Review isolated items first.");
+                if(f.removed&&f.category=="Explicit"&&edit.category!="Explicit")db.Query("DELETE FROM desktop_private WHERE hash=?",f.hash);
                 if(f.category=="Explicit"&&edit.category=="Review")db.Query("DELETE FROM desktop_private WHERE hash=?",f.hash);
                 if(f.category!=edit.category||f.reason!=edit.reason)f.manual=true;
                 if(edit.alias!=f.alias){
@@ -375,6 +403,39 @@ static class Engine {
         if(!SetFileInformationByHandle(s.SafeFileHandle,4,ref classic,1))
             throw new IOException("Windows refused to delete the file.",new System.ComponentModel.Win32Exception(System.Runtime.InteropServices.Marshal.GetLastWin32Error()));
     }
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential,CharSet=System.Runtime.InteropServices.CharSet.Unicode)]
+    struct StreamData { public long size; [System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.ByValTStr,SizeConst=296)] public string name; }
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern IntPtr FindFirstStreamW(string file,int level,out StreamData data,int flags);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern bool FindNextStreamW(IntPtr find,out StreamData data);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll")]
+    static extern bool FindClose(IntPtr find);
+    [System.Runtime.InteropServices.DllImport("kernel32.dll",CharSet=System.Runtime.InteropServices.CharSet.Unicode,SetLastError=true)]
+    static extern bool GetVolumeInformationW(string root,System.Text.StringBuilder name,int nameSize,out uint serial,out uint maxPart,out uint flags,System.Text.StringBuilder fs,int fsSize);
+    // True when the file has a named data stream other than Zone.Identifier (the "downloaded" mark).
+    // Backups copy only the main stream, so data in other streams (Mac resource forks, app notes)
+    // would be lost with the original. Volumes without named streams (FAT, exFAT) never have any.
+    static bool ExtraStreams(string path){
+        StreamData data;
+        var find=FindFirstStreamW(path,0,out data,0);
+        if(find==new IntPtr(-1)){
+            int error=System.Runtime.InteropServices.Marshal.GetLastWin32Error();
+            if(error==38)return false; // ERROR_HANDLE_EOF: no streams at all
+            uint serial,maxPart,flags;
+            string volume=Path.GetPathRoot(Path.GetFullPath(path));
+            if(GetVolumeInformationW(volume,null,0,out serial,out maxPart,out flags,null,0)&&(flags&0x40000)==0)return false; // no FILE_NAMED_STREAMS
+            throw new IOException("Can't read the file's data streams.");
+        }
+        try{
+            do {
+                var name=data.name??"";
+                if(!cmp.Equals(name,"::$DATA")&&!cmp.Equals(name,":Zone.Identifier:$DATA"))return true;
+            }while(FindNextStreamW(find,out data));
+            if(System.Runtime.InteropServices.Marshal.GetLastWin32Error()!=38)throw new IOException("Can't read the file's data streams.");
+            return false;
+        }finally{FindClose(find);}
+    }
     // Protected names must never surface, and system messages often quote the full path.
     static string Why(Exception ex,string label){
         var m=ex.GetBaseException().Message;
@@ -391,6 +452,7 @@ static class Engine {
         if(!File.Exists(f.path))return "Original missing. Scan again.";
         if((File.GetAttributes(f.path)&Special)!=0)return "Special file. Kept.";
         if((File.GetAttributes(f.path)&FileAttributes.ReadOnly)!=0)return "Read-only file. Kept.";
+        if(ExtraStreams(f.path))return "Has extra data streams. Kept.";
         if(!File.Exists(copy)||(File.GetAttributes(copy)&Special)!=0)return "Copy missing or not a plain file.";
         using(var c=new FileStream(copy,FileMode.Open,FileAccess.Read,FileShare.Read)){
             var id=Library.Identity(c);
@@ -416,22 +478,38 @@ static class Engine {
         var seen=new HashSet<string>(cmp);
         plan.same=roots.Any(p=>cmp.Equals(Path.GetPathRoot(p),Path.GetPathRoot(root)));
         // 1. Every file on disk in scope must be catalogued, or excluded by the user.
+        // Other burrows' folders are outside this backup, as in the scan; nothing in them is catalogued here.
+        var others=Skips(r,roots);
+        var catalogGroups=entries.Select(f=>f.group).Where(g=>g!="").Distinct(cmp).ToList();
         foreach(var source in roots){
             var pending=new Stack<string>();pending.Push(source);
             while(pending.Count>0){
                 stop.Token.ThrowIfCancellationRequested();
                 var dir=pending.Pop();
-                if(File.Exists(Path.Combine(dir,".burrowignore")))continue;
+                if(others.Any(d=>Under(dir,d)))continue;
                 Progress(0,0,"Reading folders…");
-                foreach(var path in Directory.EnumerateFileSystemEntries(dir)){
-                    var name=Path.GetFileName(path);
-                    if(cmp.Equals(name,".burrowstandalone")||cmp.Equals(name,".burrowignore")||DriveSetup.Reserved(name)||legacy.Contains(path))continue;
-                    var attrs=File.GetAttributes(path);
-                    if((attrs&FileAttributes.ReparsePoint)!=0)continue;
-                    if((attrs&FileAttributes.Directory)!=0){pending.Push(path);continue;}
-                    if(known.Contains(path)){seen.Add(path);continue;}
-                    if(db.Query("SELECT 1 FROM routed WHERE source IN (?,?) AND target=''",DriveSetup.Encode(root,path),path).Count>0){plan.kept++;continue;}
-                    plan.blocked.Add(new{name=Group(path,source)==""?name:"Protected file",reason="Not scanned yet. Scan again."});
+                // An unreadable folder blocks the cleanup. Its system message quotes the full path, so it is
+                // reported by name only, and as "Protected folder" inside a standalone group.
+                try{
+                    if(File.Exists(Path.Combine(dir,".burrowignore")))continue;
+                    foreach(var path in Directory.EnumerateFileSystemEntries(dir)){
+                        var name=Path.GetFileName(path);
+                        if(cmp.Equals(name,".burrowstandalone")||cmp.Equals(name,".burrowignore")||DriveSetup.Reserved(name)||legacy.Contains(path))continue;
+                        var attrs=File.GetAttributes(path);
+                        if((attrs&FileAttributes.ReparsePoint)!=0)continue;
+                        if((attrs&FileAttributes.Directory)!=0){pending.Push(path);continue;}
+                        if(known.Contains(path)){seen.Add(path);continue;}
+                        if(db.Query("SELECT 1 FROM routed WHERE source IN (?,?) AND target=''",DriveSetup.Encode(root,path),path).Count>0){plan.kept++;continue;}
+                        plan.blocked.Add(new{name=Group(path,source)==""?name:"Protected file",reason="Not scanned yet. Scan again."});
+                    }
+                }catch(OperationCanceledException){throw;}
+                 catch(Exception ex){
+                    if(ex is ThreadAbortException)throw;
+                    string group;
+                    try{group=Group(Path.Combine(dir,"x"),source);}catch(Exception){group="?";}
+                    // The marker of an unreadable group folder can't be read, so the catalog decides too.
+                    if(group==""&&catalogGroups.Any(g=>Under(g,dir)||Under(dir,g)))group="?";
+                    plan.blocked.Add(new{name=group==""?Path.GetFileName(dir.TrimEnd('\\'))+"\\":"Protected folder",reason="Folder can't be read. Nothing can be deleted until it can."});
                 }
             }
         }
@@ -494,6 +572,7 @@ static class Engine {
                         var id=Library.Identity(copy);
                         if(id==""||id==f.identity||copy.Length!=f.bytes||Backup.Digest(copy,stop.Token)!=f.hash)throw new IOException("Copy damaged or changed.");
                         if(!Same(original,f.identity,f.bytes,f.hash))throw new IOException("Original changed.");
+                        if(ExtraStreams(f.path))throw new IOException("Original has extra data streams.");
                         // Write-ahead: the catalog says "removed" before the file goes, so a crash never loses the copy link.
                         f.removed=true;Store(f);marked=true;
                         DeleteOpened(original);
@@ -742,6 +821,11 @@ static class Engine {
         }catch(OperationCanceledException){
             Send(new{kind="error",message=r!=null&&(r.cmd=="clean"||r.cmd=="cleancheck")?"Cancelled. Nothing was deleted.":"Cancelled. Completed copies retained."});return 2;
         }
-        catch(Exception ex){Send(new{kind="error",message=ex.GetBaseException().Message});return 1;}
+        catch(Exception ex){
+            var message=ex.GetBaseException().Message;
+            // Cleanup can reach protected (Explicit, standalone) files, and system messages quote full paths.
+            if(r!=null&&(r.cmd=="clean"||r.cmd=="cleancheck")&&message.IndexOf('\\')>=0)message="A file or folder couldn't be read. Scan again and check again.";
+            Send(new{kind="error",message});return 1;
+        }
     }
 }
