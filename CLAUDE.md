@@ -1,7 +1,7 @@
 <!-- agentic:start (managed by /project-kickoff and /agentic-sync) -->
 # BitBurrow
 
-Local, one-way backup and file organization for Windows (Rust + egui desktop over a C# engine), v0.5.0.
+Local, one-way backup and file organization for Windows (Rust + egui desktop over a C# engine), v0.5.1.
 
 Shared knowledge lives in `.agentic/` next to this file. Start at `.agentic/AGENT.md`; it has the reading order, hard rules and build commands. Open questions are in `.agentic/decisions.md` → Open. Long-form plans and the legacy 2.x docs are in `docs/`.
 

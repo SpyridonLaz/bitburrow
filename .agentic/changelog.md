@@ -3,6 +3,7 @@
 Newest first. One line per change.
 
 ## 2026-12-16
+- Released 0.5.1 (burrow removal, scan scope, tray mode, untracking: PR #5)
 - Burrows can be removed (the last one too) and the drive tidied up so only the files stay, in `<root>\BitBurrow files` (#1)
 - Scans skip nested burrows and other burrows' sources (#2)
 - Close asks: quit, or keep running in the tray; sources are checked for new files every minute, with a tray balloon (#3)

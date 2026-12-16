@@ -26,4 +26,4 @@ One person (the owner) backing up a personal Windows PC — photos, videos, docu
 **Out of scope:** cloud sync, encryption of the catalog, deleting originals automatically.
 
 ## Status
-Version 0.5.0 (tags v0.3.0, v0.4.0, v0.5.0) — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the App Suite Launcher catalog. Unmerged work: branch `source-cleanup` (opt-in Delete source files…, see `decisions.md` → Open). Earlier history: WPF previews (up to 0.27) (see `../docs/`).
+Version 0.5.1 (tags v0.3.0, v0.4.0, v0.5.0, v0.5.1) — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the App Suite Launcher catalog. Unmerged work: branch `source-cleanup` (opt-in Delete source files…, see `decisions.md` → Open). Earlier history: WPF previews (up to 0.27) (see `../docs/`).
