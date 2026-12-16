@@ -2,6 +2,10 @@
 
 Newest first. One line per change.
 
+## 2026-12-16
+- Project moved from `Documents/ChatGPT/File Backup software BitBurrow` to `Projects/bit-burrow`; old copies deleted; unsaved source-cleanup work committed on branch `source-cleanup`; old preview builds, `dist/`, `dist-launcher/`, root exes and renders removed.
+- agentic-sync: 14 fixes, 2 files added (`user-flows.md`, root `AGENTS.md`), 0 open questions (launcher description → todo; source-cleanup branch parked).
+
 ## 2026-12-15
 - Nav merged into a 40px window bar (logo, Dashboard / Collect files, watcher chip, help button); footer replaced by a 24px status bar
 - Help modal (? button or F1) explains what BitBurrow does and what it promises

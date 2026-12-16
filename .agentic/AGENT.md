@@ -8,9 +8,9 @@ BitBurrow is a local, one-way backup and file-organization app for Windows, buil
 3. `../CLAUDE.md` → "Confirmed behavior" — the safety, archive-layout and review rules (their only home). For screens and flows `../docs/refactor-plan.md` wins; parked ideas are in `proposed.md`.
 4. `glossary.md` — the domain words
 5. `database-model.md` — the SQLite catalog
-6. `design-system.md` — visual reference (mandatory for UI work)
+6. `design-system.md` — visual reference (mandatory for UI work); `user-flows.md` — what the user does, screen by screen
 7. `memory.md`, `decisions.md` — standing rules and past choices (never re-propose rejected ideas)
-8. `roadmap.md`, `todo.md`, `proposed.md` — what's open and what's parked
+8. `roadmap.md`, `todo.md`, `proposed.md` — what's open and what's parked; `risks.md` — the skeptic's findings
 9. `deployment.md`, `integrations.md`, `changelog.md` — as needed
 
 Long-form documents in `../docs/`:
@@ -37,5 +37,6 @@ Long-form documents in `../docs/`:
 
 ## Analysis rules
 - Source of truth for data: the destination's `.bitburrow\catalog.sqlite` (see `database-model.md`).
-- Ignore when analyzing: `target/`, `dist/`, `dist-launcher/`, `Models/`, `design/` and `desktop-review/` (mockups), `tests/*-renders/`.
+- Ignore when analyzing: `target/`, `dist/`, `dist-launcher/`, `Models/`, `design/` and `desktop-review/` (mockups), `tests/*-renders/`, `themeforge/shots/`.
+- `src/` mixes engine code with the legacy WPF app; `build.ps1` compiles all of `src\*.cs` into the engine, but only what `desktop/Engine.cs` reaches matters (see `architecture.md` → Shared engine code).
 - Changelog prefix: none (single folder, one line per change).

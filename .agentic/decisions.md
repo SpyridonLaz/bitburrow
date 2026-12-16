@@ -22,6 +22,7 @@ Never re-propose a rejected or superseded idea without new information.
 | 2026-12-15 | Remove source is a safe (non-red) action | The engine keeps every collected entry from a removed source; only watching stops |
 | Windows title bar above the app bar | Undecorated window; the app bar is the title bar (GitForge style), own caption buttons and resize edges. Chrome is blocked while a dialog is open, like a native modal |
 | 2026-12-15 | Tag/collection toggles: ticked for all → remove from all, else add to the rest | Matches the mock's ✓ / "k of N" states |
+| 2026-12-16 | Branch `source-cleanup` (opt-in Delete source files…) stays parked, unmerged, until its open risks in its `risks.md` (V-1, R-6, R-9..R-12) are fixed; then decide on merging | User choice; the app deleting backed-up originals conflicts with the never-delete rule |
 | (spec) | Physical organization / migration of real archives stays locked | `../CLAUDE.md`: no destructive migration authorized |
 
 ## Superseded

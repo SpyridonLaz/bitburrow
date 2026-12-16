@@ -5,7 +5,7 @@ Local, one-way backup and file organization for Windows (Rust + egui desktop ove
 
 Shared knowledge lives in `.agentic/` next to this file. Start at `.agentic/AGENT.md`; it has the reading order, hard rules and build commands. Open questions are in `.agentic/decisions.md` → Open. Long-form plans and the legacy 2.x docs are in `docs/`.
 
-Workspace-wide preferences and lessons: `../../Projects/.agentic/AGENT.md`.
+Codex and other agents enter through `AGENTS.md` (same pointers). Workspace-wide preferences and lessons: `../.agentic/AGENT.md`.
 <!-- agentic:end -->
 
 # File Organization — BitBurrow 2.5
