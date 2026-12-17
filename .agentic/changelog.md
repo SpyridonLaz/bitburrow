@@ -3,6 +3,7 @@
 Newest first. One line per change.
 
 ## 2026-12-17
+- Added `.github/workflows/cache.yml` to warm the Rust release cache on `main`; updated `app-suite-launcher` repo references to `forge-launcher`
 - Released 0.6.0 (merged `source-cleanup`: opt-in **Delete source files…**, numbered copies for changed files, separate backup folders for same-named standalone folders; renamed App Suite Launcher references to Forge)
 
 ## 2026-12-16 (branch source-cleanup)

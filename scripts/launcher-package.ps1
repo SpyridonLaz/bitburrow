@@ -2,7 +2,7 @@
 .SYNOPSIS
   Packages a built app folder for Forge: <id>-<version>-win-x64.zip + SHA256SUMS.txt
   (+ launcher-entry.json). Works in Windows PowerShell 5.1 and PowerShell 7, locally and in CI.
-  Contract: app-suite-launcher/docs/app-contract.md
+  Contract: forge-launcher/docs/app-contract.md
 
 .EXAMPLE
   ./scripts/launcher-package.ps1 -Id my-app -Version 1.2.0 -SourceDir dist/win-unpacked -Exe MyApp.exe -OutDir dist-launcher

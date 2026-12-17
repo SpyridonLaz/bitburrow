@@ -1,5 +1,5 @@
 # Publishes a launcher-ready release: <id>-<version>-win-x64.zip + SHA256SUMS.txt.
-# Added by the launcher-ready skill. Contract: app-suite-launcher/docs/app-contract.md
+# Added by the launcher-ready skill. Contract: forge-launcher/docs/app-contract.md
 name: Launcher release
 
 on:

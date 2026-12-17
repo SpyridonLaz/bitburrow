@@ -1,0 +1,30 @@
+# Warms Swatinem/rust-cache on main so tag releases (launcher-release.yml) reuse compiled dependencies.
+name: Warm Rust cache
+
+on:
+  push:
+    branches: ["main"]
+    paths:
+      - "Cargo.toml"
+      - "Cargo.lock"
+      - "desktop/**"
+      - ".github/workflows/cache.yml"
+
+concurrency:
+  group: warm-rust-cache-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cache:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Build release dependencies
+        shell: pwsh
+        run: |
+          cargo fetch --locked --target x86_64-pc-windows-msvc
+          if ($LASTEXITCODE) { throw 'Cargo fetch failed.' }
+          cargo build --release --locked --offline
+          if ($LASTEXITCODE) { throw 'Cargo build failed.' }
