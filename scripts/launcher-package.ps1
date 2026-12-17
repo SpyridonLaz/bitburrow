@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-  Packages a built app folder for App Suite Launcher: <id>-<version>-win-x64.zip + SHA256SUMS.txt
+  Packages a built app folder for Forge: <id>-<version>-win-x64.zip + SHA256SUMS.txt
   (+ launcher-entry.json). Works in Windows PowerShell 5.1 and PowerShell 7, locally and in CI.
   Contract: app-suite-launcher/docs/app-contract.md
 

@@ -7,7 +7,7 @@ Archive personal files to an external drive without ever losing an original, the
 **Success looks like:** every accepted file has exactly one verified physical copy under `.bitburrow\Backup`, nothing was deleted, and any file can be found from the catalog in seconds.
 
 ## Who it's for
-One person (the owner) backing up a personal Windows PC — photos, videos, documents, installers — to an external HDD. Distributed through the owner's App Suite Launcher.
+One person (the owner) backing up a personal Windows PC — photos, videos, documents, installers — to an external HDD. Distributed through Forge.
 
 ## Scope
 | Item | What it does | Priority |
@@ -26,4 +26,4 @@ One person (the owner) backing up a personal Windows PC — photos, videos, docu
 **Out of scope:** cloud sync, encryption of the catalog, deleting originals automatically.
 
 ## Status
-Version 0.5.2 (tags v0.3.0, v0.4.0, v0.5.0, v0.5.1, v0.5.2) — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the App Suite Launcher catalog. Unmerged work: branch `source-cleanup` (opt-in Delete source files…, see `decisions.md` → Open). Earlier history: WPF previews (up to 0.27) (see `../docs/`).
+Version 0.5.2 (tags v0.3.0, v0.4.0, v0.5.0, v0.5.1, v0.5.2) — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the Forge catalog. Unmerged work: branch `source-cleanup` (opt-in Delete source files…, see `decisions.md` → Open). Earlier history: WPF previews (up to 0.27) (see `../docs/`).

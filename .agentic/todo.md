@@ -1,7 +1,7 @@
 # To do
 
 ## Waiting on the user
-- [ ] Install BitBurrow 0.5.0 through the App Suite Launcher and confirm it starts
+- [ ] Install BitBurrow 0.5.0 through Forge and confirm it starts
 
 ## Next
 - [ ] Decide on merging `source-cleanup` into main (all cleanup risks fixed; CR-20 fixed and tested, skeptic to mark it in risks.md)

@@ -2,6 +2,9 @@
 
 Newest first. One line per change.
 
+## 2026-12-17 (branch source-cleanup)
+- Renamed App Suite Launcher references in docs, todo and packaging script comment to Forge
+
 ## 2026-12-16 (branch source-cleanup)
 - Fixed CR-19/CR-20: two standalone folders with the same name (also emoji or accented names) get separate backup folders ("Photos", "Photos (1)"), also when copied in one batch; cleanup tests 35–37 (419 checks)
 - Fixed CR-16: a changed file is backed up again under the next numbered name ("a (1).bin"), never overwriting the older copy; a changed standalone folder moves as a unit to "<Name> (1)"; a file in the way of a chosen placement is refused instead of looping (CR-17); a restored original keeps its alias, collections and tags (CR-18); cleanup tests 27–34 (393 checks)
@@ -41,4 +44,4 @@ Newest first. One line per change.
 - Launcher catalog entry and README gained the app description.
 
 ## 2026-12-13
-- First commit and public repo `SpyridonLaz/bitburrow`; launcher release workflow; BitBurrow added to the App Suite Launcher catalog.
+- First commit and public repo `SpyridonLaz/bitburrow`; launcher release workflow; BitBurrow added to the Forge catalog.
