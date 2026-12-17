@@ -1,10 +1,10 @@
 # To do
 
 ## Waiting on the user
-- [ ] Install BitBurrow 0.5.0 through Forge and confirm it starts
+- [ ] Install BitBurrow 0.6.0 through Forge and confirm it starts
 
 ## Next
-- [ ] Decide on merging `source-cleanup` into main (all cleanup risks fixed; CR-20 fixed and tested, skeptic to mark it in risks.md)
+- [ ] Skeptic sign-off on CR-20 in `risks.md` (already fixed and tested in 0.6.0)
 - [ ] Walk **Delete source files…** on disposable data only: corrupt copy, changed original, missing copy, held file, unscanned file, cancel mid-run
 - [ ] Cleaned-up files stay listed in the Folders tree as backed-up entries; decide whether to mark or hide them
 - [ ] Trim `../launcher-entry.json` (description + features) and `../README.md` to what 0.5.0 does: no timeline, storage analytics or duplicate review yet (user choice 2026-12-16)

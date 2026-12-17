@@ -2,8 +2,8 @@
 
 Newest first. One line per change.
 
-## 2026-12-17 (branch source-cleanup)
-- Renamed App Suite Launcher references in docs, todo and packaging script comment to Forge
+## 2026-12-17
+- Released 0.6.0 (merged `source-cleanup`: opt-in **Delete source files…**, numbered copies for changed files, separate backup folders for same-named standalone folders; renamed App Suite Launcher references to Forge)
 
 ## 2026-12-16 (branch source-cleanup)
 - Fixed CR-19/CR-20: two standalone folders with the same name (also emoji or accented names) get separate backup folders ("Photos", "Photos (1)"), also when copied in one batch; cleanup tests 35–37 (419 checks)
