@@ -24,6 +24,7 @@ if ($Tests) {
     if ($LASTEXITCODE) { throw 'Build failed.' }
 } else {
     if (![IO.Path]::IsPathRooted($OutputFile)) { $OutputFile=Join-Path $PSScriptRoot $OutputFile }
+    $OutputFile=[IO.Path]::GetFullPath($OutputFile)
     $dir=Split-Path -Parent $OutputFile
     New-Item -ItemType Directory -Force -Path $dir, "$PSScriptRoot\target" | Out-Null
     $metadata = cargo metadata --format-version 1 --no-deps --locked --offline | ConvertFrom-Json
@@ -45,6 +46,14 @@ if ($Tests) {
     }
     Copy-Item -LiteralPath target\BitBurrow.Engine.exe -Destination "$dir\BitBurrow.Engine.exe" -Force
     Copy-Item -LiteralPath target\release\bitburrow.exe -Destination $OutputFile -Force
+    # Without the models every photo and video is held for review.
+    if ($dir -ne $PSScriptRoot -and (Test-Path -LiteralPath Models\explicit.onnx) -and (Test-Path -LiteralPath Models\motorcycles.onnx)) {
+        New-Item -ItemType Directory -Force -Path "$dir\Models" | Out-Null
+        Copy-Item -LiteralPath Models\explicit.onnx, Models\motorcycles.onnx -Destination "$dir\Models" -Force
+    }
+    if (!(Test-Path -LiteralPath "$dir\Models\explicit.onnx") -or !(Test-Path -LiteralPath "$dir\Models\motorcycles.onnx")) {
+        Write-Warning "No detection models in $dir\Models. Photos and videos will be held for review."
+    }
     Write-Output "Rust + egui desktop built at $OutputFile"
 }
 

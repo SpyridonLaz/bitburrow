@@ -1077,6 +1077,32 @@ impl Desktop {
             }
             top += 48.;
         }
+        let undetected = self.files.iter().filter(|f| f.undetected()).count();
+        if undetected > 0 {
+            let r = rect(20., top, w - 40., 40.);
+            ui.painter().rect(
+                r,
+                6,
+                Color32::from_rgb(253, 246, 232),
+                Stroke::new(1., Color32::from_rgb(232, 201, 140)),
+                StrokeKind::Inside,
+            );
+            text_clip(
+                ui,
+                rect(36., top, w - 190., 40.),
+                &format!(
+                    "Explicit detection is off: model files missing or damaged. {} {} in Review. Reinstall BitBurrow to fix it.",
+                    num(undetected),
+                    if undetected == 1 { "photo or video waits" } else { "photos and videos wait" }
+                ),
+                13.,
+                Color32::from_rgb(122, 78, 6),
+            );
+            if button(ui, rect(right - 98., top + 6., 90., 28.), "Scan again", false) && idle {
+                self.scan(&ctx)
+            }
+            top += 48.;
+        }
         if self.review_banner {
             let r = rect(20., top, w - 40., 40.);
             ui.painter().rect(
@@ -1697,7 +1723,8 @@ impl Desktop {
                         }
                         self.current = Some(row.clone());
                         self.thumb = None;
-                        self.thumb_key.clear()
+                        self.thumb_key.clear();
+                        self.thumb_error.clear()
                     }
                     if self.view == View::Collections
                         && self.filter != "Default"
@@ -1922,11 +1949,16 @@ impl Desktop {
         let mut review = false;
         if let Some(i) = row.file {
             let f = &self.files[i];
-            let photo = f.category == "Images" || f.category == "Motorcycles" || f.private();
-            if f.held() {
-                middle(ui, c.x, c.y, "Preview held for review", 14., MUTED);
+            let media = matches!(f.category.as_str(), "Images" | "Motorcycles" | "Videos") || f.private();
+            if f.held() || f.withheld {
+                let text = if f.undetected() {
+                    "Not checked yet: detection is off"
+                } else {
+                    "Preview held for review"
+                };
+                middle(ui, c.x, c.y, text, 14., MUTED);
                 review = true
-            } else if photo {
+            } else if media {
                 if self.thumb_key != f.path
                     && self.task.is_none()
                     && self.builder.is_none()
@@ -1935,6 +1967,7 @@ impl Desktop {
                     && !ui.input(|s| s.pointer.secondary_clicked())
                 {
                     self.thumb_key = f.path.clone();
+                    self.thumb_error.clear();
                     preview = Some(
                         json!({"cmd":"thumb","path":f.path,"hash":f.hash,"restricted":f.private()}),
                     )
@@ -1956,11 +1989,17 @@ impl Desktop {
                         if self.task.is_some() {
                             "Loading preview…"
                         } else {
-                            "Image preview unavailable"
+                            "Preview unavailable"
                         },
                         13.,
                         MUTED,
-                    )
+                    );
+                    if self.task.is_none() && !self.thumb_error.is_empty() {
+                        let mut job = text::LayoutJob::simple(self.thumb_error.clone(), font(11.), MUTED, area.width() - 20.);
+                        job.halign = Align::Center;
+                        let note = ui.painter().layout_job(job);
+                        ui.painter().with_clip_rect(area).galley(pos2(c.x, c.y + 12.), note, MUTED)
+                    }
                 }
             } else {
                 middle(ui, c.x, c.y, &f.category, 20., MUTED)
@@ -2054,29 +2093,31 @@ impl Desktop {
                         ui.add(Label::new(v).wrap());
                     });
                 }
-                if row.file.is_some_and(|i| self.files[i].removed && self.files[i].restorable())
-                    && ui.add_enabled(self.task.is_none(), Button::new("Restore…")).clicked()
-                {
-                    self.selected = row.file.into_iter().collect();
-                    self.action = "Restore".into()
-                }
-                if review {
-                    ui.menu_button("Approve category", |ui| {
-                        for name in [
-                            "Images",
-                            "Videos",
-                            "Documents",
-                            "Software",
-                            "Generic",
-                            "Possible explicit",
-                        ] {
-                            if ui.button(name).clicked() {
-                                self.action = format!("reason:{name}");
-                                ui.close()
+                ui.horizontal_wrapped(|ui| {
+                    if row.file.is_some_and(|i| self.files[i].removed && self.files[i].restorable())
+                        && ui.add_enabled(self.task.is_none(), Button::new("Restore…")).clicked()
+                    {
+                        self.selected = row.file.into_iter().collect();
+                        self.action = "Restore".into()
+                    }
+                    if review {
+                        ui.menu_button("Approve category", |ui| {
+                            for name in [
+                                "Images",
+                                "Videos",
+                                "Documents",
+                                "Software",
+                                "Generic",
+                                "Possible explicit",
+                            ] {
+                                if ui.button(name).clicked() {
+                                    self.action = format!("reason:{name}");
+                                    ui.close()
+                                }
                             }
-                        }
-                    });
-                }
+                        });
+                    }
+                });
                 if row.file.is_none()
                     && !row.standalone
                     && ui

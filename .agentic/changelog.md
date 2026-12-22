@@ -3,6 +3,9 @@
 Newest first. One line per change.
 
 ## 2026-12-22 (branch backup-safety)
+- Previews: a still frame for videos, "Backup only" files shown from their copy, EXIF rotation applied, and the reason shown when a preview fails
+- "Backup only" files that were never approved stay without a preview until they are, also in catalogs from 0.6.0 (`withheld`); `tests/preview-tests.ps1` (199 checks)
+- A banner says when detection is off because the model files are missing or damaged; `build.ps1` copies `Models` beside the output
 - Version 0.7.0 (not tagged or released yet)
 - Deleted originals stay listed as "Backup only"; renamed or moved ones keep their copy instead of being copied twice
 - Files a scan can't read (locked, no access) stay listed as they were

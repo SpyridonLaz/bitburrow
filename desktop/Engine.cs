@@ -15,6 +15,8 @@ static class Engine {
         public string timeline="";
         public long bytes;
         public bool verified, manual, removed;
+        // No preview until the user approves a category: unmarked as Explicit, or on hold when its original went.
+        public bool withheld;
         public List<string> collections=new List<string>();
     }
     public sealed class Request {
@@ -103,6 +105,14 @@ static class Engine {
         c.Query("CREATE TABLE IF NOT EXISTS desktop_decisions(identity TEXT,hash TEXT,payload TEXT NOT NULL,PRIMARY KEY(identity,hash))");
         c.Query("CREATE TABLE IF NOT EXISTS desktop_rejected(path TEXT PRIMARY KEY COLLATE NOCASE)");
         c.Query("CREATE TABLE IF NOT EXISTS desktop_cleanup(path TEXT,hash TEXT,target TEXT,utc TEXT,result TEXT)");
+        // Up to 0.6.0 a deleted original that was unmarked as Explicit had no hold on record, only this reason.
+        if(c.Query("SELECT name FROM sqlite_master WHERE name='desktop_holds'").Count==0)c.Transaction(()=>{
+            foreach(var table in new[]{"desktop_files","desktop_decisions"})
+                c.Query("UPDATE "+table+@" SET payload=replace(payload,'""removed"":true','""removed"":true,""withheld"":true')
+                    WHERE instr(payload,'""removed"":true')>0 AND instr(payload,'""reason"":""Manual""')>0
+                    AND instr(payload,'""withheld"":')=0 AND instr(payload,'""category"":""Explicit""')=0");
+            c.Query("CREATE TABLE IF NOT EXISTS desktop_holds(done INTEGER)"); // marks the step above as done
+        });
     }
     static Entry Find(string path){
         var row=db.Query("SELECT payload FROM desktop_files WHERE path=?",path).FirstOrDefault();
@@ -112,7 +122,7 @@ static class Engine {
     static void Store(Entry f){
         db.Query("INSERT OR REPLACE INTO desktop_files(path,payload) VALUES(?,?)",f.path,json.Serialize(f));
         if(f.category=="Explicit")db.Query("INSERT OR IGNORE INTO desktop_private VALUES(?)",f.hash);
-        if(f.manual||f.alias!=""||f.collections.Count!=0||f.tags!=""||f.placement!=""||f.timeline!="")
+        if(f.manual||f.withheld||f.alias!=""||f.collections.Count!=0||f.tags!=""||f.placement!=""||f.timeline!="")
             db.Query("INSERT OR REPLACE INTO desktop_decisions(identity,hash,payload) VALUES(?,?,?)",f.identity,f.hash,json.Serialize(f));
     }
     static void SendLibrary(){
@@ -137,7 +147,7 @@ static class Engine {
         return new Registered{Location=f.path,Hash=f.hash,Identity=f.identity,Bytes=f.bytes,Protection=""};
     }
     static void Isolate(Entry f){
-        f.category="Explicit";f.reason="Explicit";f.tags="";f.alias="";f.placement="";f.timeline="";f.collections.Clear();
+        f.category="Explicit";f.reason="Explicit";f.tags="";f.alias="";f.placement="";f.timeline="";f.collections.Clear();f.withheld=false;
         // A removed original survives only as its copy, so its copy link must never be dropped.
         if(f.removed)return;
         if(f.target!=""&&!InExplicit(f.target)){
@@ -235,6 +245,7 @@ static class Engine {
         // An edited file may already have found the copy through its saved decision.
         if(!live.verified&&!Intact(Backup.Resolve(root,old.target),live.hash))return false;
         if(duplicate){live.category=old.category;live.reason=old.reason;live.manual=old.manual;}
+        live.withheld|=old.withheld;
         if(live.alias=="")live.alias=old.alias;
         if(live.tags=="")live.tags=old.tags;
         if(live.placement=="")live.placement=old.placement;
@@ -269,13 +280,16 @@ static class Engine {
             f.hash=row[0];f.identity="";
             try{f.bytes=new FileInfo(Backup.Resolve(root,row[1])).Length;}
             catch(IOException){}catch(UnauthorizedAccessException){} // only the size shown
+            // The older version may have been on hold when the file was changed.
+            f.withheld|=db.Query("SELECT payload FROM desktop_decisions WHERE hash=?",f.hash).Select(x=>json.Deserialize<Entry>(x[0]))
+                .Any(x=>x.withheld||x.category=="Review"||x.category=="Explicit");
         }
         f.target=row[1];f.verified=true;
         if(row[2]=="Explicit"||f.reason.IndexOf("explicit",StringComparison.OrdinalIgnoreCase)>=0)f.category="Explicit";
         else if(f.category=="Review"){
             // Nothing is left to review, as in Edit. Not a decision of the user's, should the file come back.
             f.category=new[]{"Images","Motorcycles","Videos","Documents","Software","Generic"}.Contains(row[2])?row[2]:Scanner.Category(f.path);
-            f.reason=f.category;f.manual=false;
+            f.reason=f.category;f.manual=false;f.withheld=true;
         }
         return true;
     }
@@ -346,12 +360,18 @@ static class Engine {
                         prior=old==null?null:json.Deserialize<Entry>(old[0]);
                     }
                     if(prior!=null){
-                        f.alias=prior.alias;f.placement=prior.placement;f.timeline=prior.timeline;f.collections=prior.collections;f.tags=prior.tags;
+                        f.withheld=prior.withheld;f.alias=prior.alias;f.placement=prior.placement;f.timeline=prior.timeline;f.collections=prior.collections;f.tags=prior.tags;
                         if(prior.manual&&(!hidden||prior.category=="Review")){f.category=prior.category;f.reason=prior.reason;f.manual=true;}
                         if(prior.target!=""&&f.target==""){
                             var target=Backup.Resolve(root,prior.target);
                             if(Intact(target,f.hash)){f.target=prior.target;f.verified=true;}
                         }
+                    }
+                    // The same bytes rewritten at the same place (a sync tool, a copy put back by hand) stay on hold.
+                    Entry same;
+                    if(f.category!="Explicit"&&previous.TryGetValue(f.path,out same)&&same.hash==f.hash){
+                        if(same.withheld)f.withheld=true;
+                        if(prior==null&&same.category=="Review"&&same.manual){f.category="Review";f.reason=same.reason;f.manual=true;}
                     }
                     if(f.category=="Review"){f.verified=false;f.target="";}
                     if(f.category=="Explicit")Isolate(f);
@@ -386,6 +406,7 @@ static class Engine {
                 // Only once it holds the copy too, or the last link to that copy would go with the old entry.
                 if(all.TryGetValue(f.path,out live)&&!live.removed&&live.hash==f.hash&&
                     (live.verified&&(f.category!="Explicit"||InExplicit(live.target))||TakeOver(live,f))){
+                    live.withheld|=f.withheld;
                     // It has a new identity, so it found no decisions of its own: it takes the old entry's.
                     if(!live.manual&&live.alias==""&&live.collections.Count==0&&live.placement==""&&live.timeline==""){
                         live.alias=f.alias;live.collections=f.collections;live.placement=f.placement;live.timeline=f.timeline;
@@ -538,7 +559,7 @@ static class Engine {
                 // copy. So for it, Review means: leave Explicit for its usual category, or keep the category it has.
                 // Catalog labels only: its copy never moves.
                 if(f.removed&&edit.category=="Review"){
-                    if(f.category=="Explicit"){edit.category=Scanner.Category(f.path);edit.reason="Manual";}
+                    if(f.category=="Explicit"){edit.category=Scanner.Category(f.path);edit.reason="Manual";f.withheld=edit.withheld=true;}
                     else {edit.category=f.category;edit.reason=f.reason;}
                 }
                 if(f.category=="Explicit"&&edit.category!="Explicit"&&edit.category!="Review"&&!f.removed)throw new IOException("Review isolated items first.");
@@ -555,6 +576,9 @@ static class Engine {
                     }
                 }
                 f.alias=edit.alias==""?"":Library.CheckedAlias(edit.alias);
+                // Approving is a decision to remember, also when the category stays the same. Undo brings the hold back.
+                if(f.withheld&&!edit.withheld)f.manual=true;
+                f.withheld=edit.withheld;
                 f.category=Library.CheckedAlias(edit.category);f.reason=edit.reason;f.tags=edit.tags;
                 f.collections=edit.collections.Select(Library.Branch).Distinct(cmp).ToList();
                 f.placement=edit.placement==""?"":Library.Branch(edit.placement);
@@ -850,17 +874,61 @@ static class Engine {
         if(row!=null&&DateTime.TryParse(row[0],System.Globalization.CultureInfo.InvariantCulture,System.Globalization.DateTimeStyles.RoundtripKind,out utc))return utc.ToUniversalTime();
         return File.GetLastWriteTimeUtc(copy);
     }
+    // The file behind a preview: the original, or the backup copy when the original is gone.
+    static FileStream Previewed(Entry f,bool video){
+        if(!f.removed){
+            CheckSource(f);
+            if(!video)return Recovery.Open(RegisteredFile(f),stop.Token);
+        }
+        string path=f.removed?Backup.Resolve(root,f.target):f.path;
+        if((File.GetAttributes(path)&FileAttributes.ReparsePoint)!=0)throw new IOException("Special file.");
+        var file=File.OpenRead(path);
+        try{
+            bool same=file.Length==f.bytes;
+            // Hashing a long video for one frame would keep the app busy. Size, identity and date have to do.
+            if(video){
+                if(!f.removed)same=same&&f.identity!=""&&Library.Identity(file)==f.identity&&
+                    db.Query("SELECT id FROM registry WHERE location=? AND hash=? AND modified=?",DriveSetup.Encode(root,f.path),f.hash,File.GetLastWriteTimeUtc(path).ToString("o")).Count==1;
+            }
+            else same=same&&Backup.Digest(file,stop.Token)==f.hash;
+            if(!same)throw new IOException("The file changed. Scan again.");
+            file.Position=0;
+            return file;
+        }catch{file.Dispose();throw;}
+    }
+    // Cameras store portrait photos sideways, with the turn in the EXIF orientation.
+    static BitmapSource Upright(Stream input){
+        int turn=0;
+        try{
+            var info=BitmapDecoder.Create(input,BitmapCreateOptions.DelayCreation|BitmapCreateOptions.IgnoreColorProfile,BitmapCacheOption.None).Frames[0].Metadata as BitmapMetadata;
+            var value=info==null?null:info.GetQuery("System.Photo.Orientation");
+            if(value!=null)turn=Convert.ToInt32(value);
+        }
+        catch(NotSupportedException){}catch(InvalidOperationException){}catch(ArgumentException){}catch(IOException){} // no such metadata
+        input.Position=0;
+        var img=new BitmapImage();img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;
+        img.DecodePixelWidth=480;img.StreamSource=input;img.EndInit();
+        if(turn<2||turn>8)return img;
+        var move=System.Windows.Media.Matrix.Identity;
+        if(turn==2||turn==4||turn==5||turn==7)move.Scale(-1,1);
+        move.Rotate(turn==3||turn==4?180:turn==5||turn==8?270:turn==6||turn==7?90:0);
+        return new TransformedBitmap(img,new System.Windows.Media.MatrixTransform(move));
+    }
     static void Thumb(Request r){
         var f=Find(r.path);
-        if(f.removed||f.category=="Review"||f.group!=""||r.hash!=f.hash||r.restricted!=(f.category=="Explicit"))return;
-        CheckSource(f);
-        using(var stream=Recovery.Open(RegisteredFile(f),stop.Token)){
-            var img=new BitmapImage();img.BeginInit();img.CacheOption=BitmapCacheOption.OnLoad;
-            img.DecodePixelWidth=480;img.StreamSource=stream;img.EndInit();
-            using(var output=new MemoryStream()){
-                var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(img));enc.Save(output);
-                Send(new{kind="thumbnail",path=f.path,png=Convert.ToBase64String(output.ToArray())});
+        if(f.withheld||f.category=="Review"||f.group!=""||r.hash!=f.hash||r.restricted!=(f.category=="Explicit")||f.removed&&f.target=="")return;
+        bool video=Scanner.Video(f.path);
+        using(var file=Previewed(f,video))
+        using(var scanner=video?new Scanner(stop.Token,5):null)
+        using(var output=new MemoryStream()){
+            try{
+                using(var still=video?scanner.Still(file.Name,480):null){
+                    var enc=new PngBitmapEncoder();enc.Frames.Add(BitmapFrame.Create(Upright(video?(Stream)still:file)));enc.Save(output);
+                }
             }
+            catch(OperationCanceledException){throw;}
+            catch(Exception){throw new IOException("Windows can't show this file. It may be damaged or need a codec.");}
+            Send(new{kind="thumbnail",path=f.path,png=Convert.ToBase64String(output.ToArray())});
         }
     }
 

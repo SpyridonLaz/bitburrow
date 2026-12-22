@@ -43,6 +43,8 @@ struct Desktop {
     reveal: bool,
     thumb: Option<TextureHandle>,
     thumb_key: String,
+    /// Why the selected file has no preview.
+    thumb_error: String,
     task: Option<Task>,
     picker: String,
     picked: String,
@@ -175,6 +177,7 @@ impl Desktop {
         self.current = None;
         self.thumb = None;
         self.thumb_key.clear();
+        self.thumb_error.clear();
         let q = self.search.to_lowercase();
         for (i, f) in self.files.iter().enumerate() {
             if let Some(parts) = f.parts(self.view, &self.filter) {
@@ -475,6 +478,9 @@ impl Desktop {
         }
         let t = self.task.take().unwrap();
         if t.cmd == "thumb" {
+            if self.current.as_ref().is_some_and(|r| t.request["path"] == r.key.as_str()) {
+                self.thumb_error = t.error
+            }
             return;
         }
         if !t.error.is_empty() {
@@ -823,7 +829,10 @@ impl Desktop {
                         f.category = match reason {
                             "ID or contract" | "Duplicate" | "Incomplete scan" => "Review",
                             "Possible explicit" => "Explicit",
-                            other => other,
+                            other => {
+                                f.withheld = false;
+                                other
+                            }
                         }
                         .into()
                     }
@@ -1936,5 +1945,176 @@ mod tests {
             let _ = t.stage(0, 0., 0., 1.);
             let _ = t.stage(9, 0., 0., 1.);
         }
+    }
+    /// A desktop with `key` selected and a finished engine task for `path` waiting to be received.
+    fn finished(cmd: &str, key: &str, path: &str, messages: &[serde_json::Value]) -> Desktop {
+        let (tx, _controls) = std::sync::mpsc::channel();
+        let (send, rx) = std::sync::mpsc::channel();
+        for m in messages {
+            send.send(m.clone()).unwrap();
+        }
+        Desktop {
+            current: Some(Row {
+                name: key.into(),
+                key: key.into(),
+                depth: 0,
+                file: None,
+                count: 0,
+                done: 0,
+                bytes: 0,
+                standalone: false,
+                open: false,
+            }),
+            status: "before".into(),
+            task: Some(Task {
+                cmd: cmd.into(),
+                tx,
+                rx,
+                request: serde_json::json!({"cmd": cmd, "path": path}),
+                result: vec![],
+                folders: vec![],
+                error: String::new(),
+                paused: false,
+                progress: serde_json::Value::Null,
+            }),
+            ..Default::default()
+        }
+    }
+    fn failed(message: &str) -> [serde_json::Value; 2] {
+        [
+            serde_json::json!({"kind": "error", "message": message}),
+            serde_json::json!({"kind": "exit"}),
+        ]
+    }
+    #[test]
+    fn thumb_error_is_kept_for_the_selected_file() {
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &failed("The file changed. Scan again."));
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "The file changed. Scan again.");
+        assert!(d.task.is_none());
+        assert_eq!(d.status, "before", "a failed preview is not a status message");
+    }
+    #[test]
+    fn thumb_error_of_a_file_no_longer_selected_is_dropped() {
+        let mut d = finished("thumb", "C:\\b.jpg", "C:\\a.jpg", &failed("The file changed. Scan again."));
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "");
+        assert!(d.task.is_none());
+    }
+    #[test]
+    fn thumb_error_is_dropped_when_nothing_is_selected() {
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &failed("boom"));
+        d.current = None;
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "");
+    }
+    #[test]
+    fn thumb_error_takes_the_exit_error_of_a_stopped_engine() {
+        let exit = [serde_json::json!({"kind": "exit", "error": "BitBurrow.Engine.exe: not found"})];
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &exit);
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "BitBurrow.Engine.exe: not found");
+    }
+    #[test]
+    fn thumb_without_an_error_leaves_no_note() {
+        let done = [serde_json::json!({"kind": "done"}), serde_json::json!({"kind": "exit"})];
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &done);
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "");
+    }
+    #[test]
+    fn rebuild_clears_thumb_error() {
+        let mut d = desk(&[]);
+        d.thumb_error = "The file changed. Scan again.".into();
+        d.rebuild();
+        assert_eq!(d.thumb_error, "");
+    }
+
+    // `withheld` (no preview): only approving a real category clears it. These read the request the
+    // desktop sends; no engine is beside the test binary, so nothing runs.
+    fn withheld_desk() -> Desktop {
+        Desktop {
+            profiles: vec![Profile::default()],
+            files: vec![FileItem {
+                path: "C:\\s\\a.jpg".into(),
+                category: "Images".into(),
+                reason: "Images".into(),
+                tags: "old".into(),
+                removed: true,
+                withheld: true,
+                ..Default::default()
+            }],
+            selected: [0].into_iter().collect(),
+            ..Default::default()
+        }
+    }
+    fn sent(d: &Desktop) -> serde_json::Value {
+        let request = &d.task.as_ref().expect("no edit was sent").request;
+        assert_eq!(request["cmd"], "edit");
+        request["files"][0].clone()
+    }
+    fn acted(action: &str) -> serde_json::Value {
+        let mut d = withheld_desk();
+        d.action = action.into();
+        d.apply_action(&eframe::egui::Context::default());
+        sent(&d)
+    }
+    fn confirmed(dialog: &str, value: &str) -> serde_json::Value {
+        let ctx = eframe::egui::Context::default();
+        setup(&ctx);
+        let mut d = withheld_desk();
+        d.dialog = dialog.into();
+        d.shown = dialog.into(); // not the frame that opened it, so Enter confirms
+        d.value = value.into();
+        let enter = eframe::egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let input = eframe::egui::RawInput { events: vec![enter], ..Default::default() };
+        ctx.begin_pass(input);
+        d.dialog(&ctx);
+        ctx.end_pass().textures_delta.clear();
+        sent(&d)
+    }
+    #[test]
+    fn approving_a_category_clears_withheld() {
+        for name in ["Images", "Videos", "Documents", "Software", "Generic", "Motorcycles"] {
+            let f = acted(&format!("reason:{name}"));
+            assert_eq!((f["category"].as_str(), f["withheld"].as_bool()), (Some(name), Some(false)), "{name}");
+        }
+    }
+    #[test]
+    fn review_reasons_keep_withheld() {
+        for name in ["ID or contract", "Duplicate", "Incomplete scan"] {
+            let f = acted(&format!("reason:{name}"));
+            assert_eq!((f["category"].as_str(), f["withheld"].as_bool()), (Some("Review"), Some(true)), "{name}");
+        }
+    }
+    #[test]
+    fn tag_edits_keep_withheld() {
+        for action in ["tag:new", "tag:old", "clear-tags"] {
+            assert_eq!(acted(action)["withheld"], true, "{action}");
+        }
+    }
+    #[test]
+    fn moving_keeps_withheld() {
+        for action in ["drop:Content\\Trips", "drop:Timeline\\2020", "drop:Mine", "include:Mine"] {
+            assert_eq!(acted(action)["withheld"], true, "{action}");
+        }
+    }
+    #[test]
+    fn rename_and_new_tag_dialogs_keep_withheld() {
+        let f = confirmed("Rename", "b.jpg");
+        assert_eq!((f["alias"].as_str(), f["withheld"].as_bool()), (Some("b.jpg"), Some(true)));
+        let f = confirmed("New tag", "new");
+        assert_eq!((f["tags"].as_str(), f["withheld"].as_bool()), (Some("old, new"), Some(true)));
+    }
+    #[test]
+    fn unmark_dialog_sends_review_and_keeps_withheld() {
+        let f = confirmed("Unmark as Explicit", "");
+        assert_eq!((f["category"].as_str(), f["withheld"].as_bool()), (Some("Review"), Some(true)));
     }
 }

@@ -30,6 +30,8 @@ pub struct FileItem {
     pub manual: bool,
     /// The original is gone (deleted by the user or by source cleanup); only its backup copy remains.
     pub removed: bool,
+    /// No preview until the user approves a category.
+    pub withheld: bool,
     pub collections: Vec<String>,
 }
 pub fn leaf(s: &str) -> &str {
@@ -138,6 +140,10 @@ impl FileItem {
     }
     pub fn held(&self) -> bool {
         self.category == "Review"
+    }
+    /// Held only because the detection models are missing or can't be loaded.
+    pub fn undetected(&self) -> bool {
+        self.held() && self.reason.contains("Detection is off")
     }
     pub fn restorable(&self) -> bool {
         self.verified && !self.target.is_empty()
@@ -1095,5 +1101,31 @@ mod tests {
     fn report_status_restored_lists_already_and_failed() {
         let r = serde_json::json!({"kind":"restored","restored":2,"already":3,"failedCount":1});
         assert_eq!(report_status(&r), "2 files restored and checked  \u{b7}  3 already in place  \u{b7}  1 failed");
+    }
+    fn reasoned(category: &str, reason: &str) -> FileItem {
+        FileItem { category: category.into(), reason: reason.into(), ..Default::default() }
+    }
+    #[test]
+    fn undetected_is_true_for_a_file_held_because_detection_is_off() {
+        for reason in [
+            "Scan incomplete \u{2022} Detection is off: model files missing",
+            "Scan incomplete \u{2022} Detection is off: the models can't be loaded (0x80070020)",
+            "Scan incomplete \u{2022} Detection is off: model files missing \u{2022} Possible ID or contract",
+        ] {
+            assert!(reasoned("Review", reason).undetected(), "{reason}");
+        }
+    }
+    #[test]
+    fn undetected_is_false_for_files_held_for_other_reasons() {
+        for reason in ["", "Possible ID or contract", "Scan incomplete \u{2022} No video duration.", "Exact duplicate"] {
+            assert!(!reasoned("Review", reason).undetected(), "{reason}");
+        }
+    }
+    #[test]
+    fn undetected_is_false_once_the_file_is_no_longer_held() {
+        for category in ["Images", "Videos", "Explicit", ""] {
+            let f = reasoned(category, "Scan incomplete \u{2022} Detection is off: model files missing");
+            assert!(!f.undetected(), "{category}");
+        }
     }
 }

@@ -85,8 +85,8 @@ Select a row or use arrow keys to preview. Double-click a row or thumbnail, or p
 ## Get started
 
 1. Extract the complete ZIP to a writable folder on a recent Windows 11 PC (24H2 or newer recommended). Open `bitburrow.exe`. It uses .NET Framework 4.8, Windows ML, Windows OCR, the Windows media codecs and Windows SQLite.
-2. Select **Set up models** with internet access. This fetches two ONNX files from Hugging Face into `Models` beside the executable, checks both SHA-256 digests and runs a blank input through each model. Look for the message that both models passed. If you see a setup error, review the details. A checksum alone cannot confirm compatibility with this Windows build.
-3. You can now disconnect. The scanner runs locally on the CPU. For an offline PC, copy the folder including `Models` from a connected PC after setup. **Check models** runs locally when both verified files are present.
+2. Keep the `Models` folder beside the executable. The release ZIP includes it. If its files are missing or damaged, detection is off: photos and videos wait in **Review** and a banner says so. Extract the ZIP again, then scan again.
+3. The scanner runs locally on the CPU and needs no internet access.
 4. Choose one source folder and a separate folder on the external drive. Choose a short destination path. Start with a small representative folder so you can check classification quality and scan speed.
 5. **Start backup** copies ordinary files immediately. During scanning, open **Review**, select a row and use **Show in folder** to inspect the source. Pick a destination or **Exclude**. Exclude remembers that decision for this content at this path. Pending items have no backup until approved. Check **Errors** for inaccessible files. Run again to retry unresolved items.
 
@@ -116,7 +116,7 @@ ID and contract screening uses filename and text cues, English and Greek where W
 
 ## Models and manual setup
 
-The trained weights are separate downloads. To install manually, create `Models` next to `bitburrow.exe` and save the following files with these names. Then select **Check models** or **Set up models**. Expected SHA-256 values are in `src\Models.cs`. The bundled test fixtures cannot pass these checks.
+The trained weights are separate downloads. To install manually, create `Models` next to `bitburrow.exe` and save the following files with these names. Then scan again. Expected SHA-256 values are in `src\Models.cs`. The bundled test fixtures cannot pass these checks.
 
 **`Models\explicit.onnx`** — Marqo NSFW image detection 384, ONNX conversion by KanariKanaru
 
