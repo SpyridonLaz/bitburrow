@@ -533,6 +533,8 @@ impl Desktop {
                 "pick" => "Choose a folder in the Windows dialog…",
                 "thumb" => "Loading preview…",
                 "copy" => "Copying and verifying files…",
+                "restore" => "Restoring files from the backup…",
+                "retire" => "Removing the burrow from the drive…",
                 "cleancheck" => "Checking every original against its copy…",
                 "clean" => "Deleting verified originals…",
                 _ => "Scanning sources…",
@@ -845,7 +847,14 @@ impl Desktop {
         }
         let y = bot + 17.;
         let mut actions = vec![];
-        if profile.total == 0 {
+        if self.offline {
+            actions.push((
+                format!("Connect {}", profile.name),
+                "The backup location can't be found. It loads by itself once the drive is back.",
+                "Try again",
+                "Load",
+            ))
+        } else if profile.total == 0 {
             actions.push((
                 "Scan your first source folder".to_string(),
                 "Choose a source or scan the backup location itself.",
@@ -853,7 +862,7 @@ impl Desktop {
                 "General",
             ))
         }
-        if profile.held > 0 {
+        if profile.held > 0 && !self.offline {
             actions.push((
                 format!("Review {} uncertain files", num(profile.held)),
                 "Held files stay out of automatic copies.",
@@ -880,7 +889,7 @@ impl Desktop {
                 format!("{}  ·  copies are verified, originals stay in place", size(bytes))
             }
         };
-        if ready > 0 {
+        if ready > 0 && !self.offline {
             actions.push((
                 format!("{} files ready to copy", num(ready)),
                 ready_note.as_str(),
@@ -888,7 +897,7 @@ impl Desktop {
                 "Backup",
             ))
         }
-        if profile.total > 0 && profile.copied == profile.total {
+        if profile.total > 0 && profile.copied == profile.total && !self.offline {
             actions.push((
                 "All indexed files copied".into(),
                 "Scan again to check for changes.",
@@ -896,7 +905,7 @@ impl Desktop {
                 "General",
             ))
         }
-        if profile.cleanable() {
+        if profile.cleanable() && !self.offline {
             actions.push((
                 "Free up space on your sources".into(),
                 "Optional. Deletes originals only after re-verifying every copy.",
@@ -904,12 +913,14 @@ impl Desktop {
                 "Clean",
             ))
         }
-        actions.push((
-            format!("Explicit   ·   {} pending separately", num(profile.private)),
-            "Isolated from ordinary folders and collections.",
-            "Open Explicit",
-            "Explicit",
-        ));
+        if !self.offline {
+            actions.push((
+                format!("Explicit   ·   {} pending separately", num(profile.private)),
+                "Isolated from ordinary folders and collections.",
+                "Open Explicit",
+                "Explicit",
+            ))
+        }
         panel(
             ui,
             rect(
@@ -944,9 +955,13 @@ impl Desktop {
                     ui,
                     rect(r.right() - 169., r.top() + 13., 169., 36.),
                     cta,
-                    target == "Backup" || profile.total == 0 && target == "General",
+                    matches!(target, "Backup" | "Load") || profile.total == 0 && target == "General",
                 ) {
-                    if target == "Clean" {
+                    if target == "Load" {
+                        if self.task.is_none() {
+                            self.load(ui.ctx())
+                        }
+                    } else if target == "Clean" {
                         if self.task.is_none() {
                             self.check_cleanup(ui.ctx())
                         }
@@ -1033,6 +1048,35 @@ impl Desktop {
             }
             top += 48.;
         }
+        let away = if self.offline {
+            Some("The backup location can't be found. Connect its drive; the catalog loads by itself once it is back.".to_owned())
+        } else if self.missing.is_empty() {
+            None
+        } else {
+            Some(format!(
+                "Can't find {}. Files from there stay listed as they were; the other sources were scanned.",
+                self.missing.join(", ")
+            ))
+        };
+        if let Some(text) = away {
+            let r = rect(20., top, w - 40., 40.);
+            ui.painter().rect(
+                r,
+                6,
+                Color32::from_rgb(253, 246, 232),
+                Stroke::new(1., Color32::from_rgb(232, 201, 140)),
+                StrokeKind::Inside,
+            );
+            text_clip(ui, rect(36., top, w - 180., 40.), &text, 13., Color32::from_rgb(122, 78, 6));
+            if button(ui, rect(right - 98., top + 6., 90., 28.), "Try again", false) && idle {
+                if self.offline {
+                    self.load(&ctx)
+                } else {
+                    self.scan(&ctx)
+                }
+            }
+            top += 48.;
+        }
         if self.review_banner {
             let r = rect(20., top, w - 40., 40.);
             ui.painter().rect(
@@ -1095,7 +1139,7 @@ impl Desktop {
         let busy = self
             .task
             .as_ref()
-            .is_some_and(|t| matches!(t.cmd.as_str(), "scan" | "standalone" | "copy"));
+            .is_some_and(|t| matches!(t.cmd.as_str(), "scan" | "standalone" | "copy" | "restore"));
         let cw = w - 40.;
         let cw1 = if busy { 173. } else { 86. };
         panel(ui, rect(20., top, cw, cw1));
@@ -1166,6 +1210,8 @@ impl Desktop {
                         "Paused"
                     } else if t.cmd == "copy" {
                         "Copying and verifying"
+                    } else if t.cmd == "restore" {
+                        "Restoring and checking"
                     } else {
                         "Scanning sources"
                     },
@@ -1474,6 +1520,10 @@ impl Desktop {
             label(ui, x + 305., r.top() + 18., "Tags", 13., MUTED)
         }
         line(ui, r.left(), r.top() + 36., r.width());
+        if self.files.is_empty() && self.offline {
+            middle(ui, r.center().x, r.center().y, "Connect the backup drive to see its files", 14., MUTED);
+            return;
+        }
         if self.files.is_empty() && self.task.is_none() {
             let c = r.center();
             middle(ui, c.x, c.y - 48., "Ready to collect files", 22., INK);
@@ -1594,7 +1644,7 @@ impl Desktop {
                                 ],
                                 Stroke::new(1.3, TEAL),
                             ));
-                            label(ui, x + 19., cy, "Verified", 13., TEAL)
+                            label(ui, x + 19., cy, if f.removed { "Backup only" } else { "Verified" }, 13., TEAL)
                         } else if f.held() {
                             label(ui, x + 19., cy, "Review", 13., color)
                         } else {
@@ -1691,7 +1741,11 @@ impl Desktop {
                                 }
                             }
                             if let Some(n) = self.tree.get(&row.key) {
-                                for name in ["Backup", "Copy to"] {
+                                let copies = n.ids.iter().any(|&i| self.files[i].restorable());
+                                for name in ["Backup", "Copy to", "Restore"] {
+                                    if name == "Restore" && !copies {
+                                        continue;
+                                    }
                                     if ui.button(name).clicked() {
                                         self.selected = n.ids.iter().copied().collect();
                                         self.action = name.into();
@@ -1714,6 +1768,15 @@ impl Desktop {
                             }
                             if ui.button(format!("Copy {} {files_word} to…", num(n))).clicked() {
                                 self.action = "Copy to".into();
+                                ui.close()
+                            }
+                            let copies = self.selected.iter().filter(|&&i| self.files[i].restorable()).count();
+                            if copies > 0
+                                && ui
+                                    .button(format!("Restore {} {}…", num(copies), if copies == 1 { "file" } else { "files" }))
+                                    .clicked()
+                            {
+                                self.action = "Restore".into();
                                 ui.close()
                             }
                             ui.separator();
@@ -1920,6 +1983,9 @@ impl Desktop {
                 }
             }
             info.push(("Original location", f.path.clone()));
+            if f.removed {
+                info.push(("Original", "Deleted. Only the backup copy is left.".into()))
+            }
             info.push(("Type", format!("{}   ·   {}", f.category, size(f.bytes))));
             if !f.reason.is_empty() {
                 info.push(("Reason", f.reason.clone()))
@@ -1987,6 +2053,12 @@ impl Desktop {
                         );
                         ui.add(Label::new(v).wrap());
                     });
+                }
+                if row.file.is_some_and(|i| self.files[i].removed && self.files[i].restorable())
+                    && ui.add_enabled(self.task.is_none(), Button::new("Restore…")).clicked()
+                {
+                    self.selected = row.file.into_iter().collect();
+                    self.action = "Restore".into()
                 }
                 if review {
                     ui.menu_button("Approve category", |ui| {

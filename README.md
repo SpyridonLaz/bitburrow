@@ -1,4 +1,4 @@
-# BitBurrow 0.6.0
+# BitBurrow 0.7.0
 
 **Windows x64**
 
@@ -11,7 +11,8 @@ Run `bitburrow.exe` to open the Rust + egui dashboard. Keep `BitBurrow.Engine.ex
 1. Select the destination on **Dashboard** or use **Add backup**. Downloads is the default.
 2. Open **Collect files**. Drop source folders or choose **Open folder**. **Scan only** uses the destination itself when the source list is empty. Source changes can trigger a rescan of the current backup while the app is open.
 3. Use **Collections > Default** for the source hierarchy, or create a collection from the two-pane picker. Right-click a file to edit its alias or classification.
-4. Review the copy scope. **Start backup** writes into `.bitburrow\Backup` at the destination. **Copy to** exports an independent copy to a chosen folder. The worker checks SHA-256 and retains originals. A copy on the same drive will not protect you against drive failure. Scan again to recheck cached status.
+4. Review the copy scope. **Start backup** writes into `.bitburrow\Backup` at the destination. **Copy to** exports an independent copy to a chosen folder. The worker checks SHA-256 and retains originals. A copy on the same drive will not protect you against drive failure. Scan again to recheck cached status. Files that could not be copied are listed with the reason; the rest are still backed up.
+5. To get files back, right-click them and choose **Restore**. They go to their original folders or to a folder you pick, and nothing is overwritten.
 
 ## Explicit content
 
@@ -91,9 +92,9 @@ Select a row or use arrow keys to preview. Double-click a row or thumbnail, or p
 
 ## Backup behavior
 
-Category folders sit under the backup root described above. The source stays in place. Source deletions keep previous copies. Different content at a taken name gets a numbered suffix. The app hashes files with SHA-256 and verifies temporary copies before renaming them. Stop can take time during decoding or inference. Abrupt shutdown or disconnect can leave `.part` files. Rerun after reconnecting.
+Category folders sit under the backup root described above. The source stays in place. Source deletions keep previous copies, and those files stay listed as **Backup only**. Different content at a taken name gets a numbered suffix. The app hashes files with SHA-256 and verifies temporary copies before renaming them. Stop can take time during decoding or inference. Abrupt shutdown or disconnect can leave `.part` files. Rerun after reconnecting.
 
-The drive's `.bitburrow` folder stores the SQLite catalog, including source paths, hashes, tags and decisions. Keep it with the backup. Paths and file contents are unencrypted. Each run lists current source files. Previous versions and files deleted on the PC remain accessible in File Explorer.
+The drive's `.bitburrow` folder stores the SQLite catalog, including source paths, hashes, tags and decisions. Keep it with the backup. Paths and file contents are unencrypted. Each run lists current source files and backed-up files whose originals are gone. Previous versions remain accessible in File Explorer.
 
 Repeat runs reread files for integrity checks and reuse verified results. Changing the video interval affects new or pending scans. Existing verified copies retain their classifications. A new empty backup root gives a fresh scan. Duplicate review links each additional match to the first known match. Keep the extra path by choosing a copy destination, or skip it.
 

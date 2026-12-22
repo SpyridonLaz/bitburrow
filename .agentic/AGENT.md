@@ -32,6 +32,7 @@ Long-form documents in `../docs/`:
 ## How to run
 - Build desktop + engine: `.\build.ps1` → `bitburrow.exe` + `BitBurrow.Engine.exe` (needs the Rust toolchain with cached crates — it builds `--offline` — and .NET Framework 4 `csc`). Keep `Models\` beside the exe.
 - Engine tests: `.\build.ps1 -Tests` (builds and runs `Tests.exe`; fixtures in `tests/`).
+- Engine scripts, against the built `target\BitBurrow.Engine.exe`: `tests/safety-tests.ps1` (4 parts side by side: `-Part 1..4 -Of 4`), `tests/cleanup-tests.ps1 -SkipBuild`, `tests/engine-e2e.ps1`.
 - Engine only: `.\build.ps1 -EngineOnly`. Legacy WPF app: `.\build.ps1 -Legacy` → `bitburrow-legacy.exe`.
 - Portable launcher build: `scripts\launcher-build.ps1 [-DownloadModels]`, then `scripts\launcher-package.ps1` (see `deployment.md`).
 

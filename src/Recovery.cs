@@ -100,7 +100,7 @@ static class Recovery
         File.Move(temp,path);
     }
 
-    // Only publishes new files. A failed operation leaves its staging path in the journal.
+    // Only publishes new files. A failed operation stays in the journal; its staging file is kept only once verified.
     internal static void Publish(Catalog db,FileStream input,string target,string hash,CancellationToken token)
     {
         string job=Guid.NewGuid().ToString("N");
@@ -109,17 +109,24 @@ static class Recovery
             if (File.Exists(target) || Directory.Exists(target)) throw new IOException("Destination occupied. Choose a new name.");
             db.Query("INSERT INTO journal VALUES(?,'PENDING',?,?,?,?)",job,input.Name,target,stage,hash);
             db.Query("UPDATE journal SET state='STAGING' WHERE job=?",job);
-            using (var output=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
-                input.Position=0;
-                var buffer=new byte[131072];
-                int n;
-                while ((n=input.Read(buffer,0,buffer.Length))>0) {
-                    token.ThrowIfCancellationRequested();
-                    output.Write(buffer,0,n);
+            try {
+                using (var output=new FileStream(stage,FileMode.CreateNew,FileAccess.Write,FileShare.None)) {
+                    input.Position=0;
+                    var buffer=new byte[131072];
+                    int n;
+                    while ((n=input.Read(buffer,0,buffer.Length))>0) {
+                        token.ThrowIfCancellationRequested();
+                        output.Write(buffer,0,n);
+                    }
+                    output.Flush(true);
                 }
-                output.Flush(true);
+                if (!Matches(stage,hash,token)) throw new IOException("Staged copy failed verification.");
+            } catch {
+                // An unverified partial copy is worthless, and a run that goes on would pile them up.
+                // The journal entry stays, so the failure can still be found.
+                try {File.Delete(stage);} catch (IOException) {} catch (UnauthorizedAccessException) {}
+                throw;
             }
-            if (!Matches(stage,hash,token)) throw new IOException("Staged copy failed verification.");
             db.Query("UPDATE journal SET state='VERIFIED' WHERE job=?",job);
             token.ThrowIfCancellationRequested();
             File.Move(stage,target);

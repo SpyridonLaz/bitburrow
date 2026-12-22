@@ -93,7 +93,7 @@ sealed class Backup : IDisposable
     internal static string Root(string path)
     {
         if (String.IsNullOrWhiteSpace(path) || !Directory.Exists(path))
-            throw new IOException("Choose two existing folders.");
+            throw new IOException("Folder not found. Connect its drive or choose another folder.");
         string full = WithSlash(Path.GetFullPath(path));
         if (full.Split('\\').Any(part=>part.Equals(".bitburrow",StringComparison.OrdinalIgnoreCase) ||
             part.Equals(".stillport",StringComparison.OrdinalIgnoreCase)))

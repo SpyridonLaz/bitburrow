@@ -94,6 +94,12 @@ struct Desktop {
     clean: Value,
     /// "I understand" box in the Delete source files dialog.
     agree: bool,
+    /// Result of the last backup, copy or restore ("copied" / "restored" message from the engine).
+    report: Value,
+    /// The backup location of the current profile can't be found (usually an unplugged drive).
+    offline: bool,
+    /// Sources the last scan couldn't find; their items stay listed as they were.
+    missing: Vec<String>,
 }
 struct Undo {
     text: String,
@@ -134,6 +140,7 @@ impl Desktop {
         self.review_banner = false;
         self.scan_errors = 0;
         self.undo = None;
+        self.missing.clear();
         self.files.clear();
         self.folders.clear();
         self.choices = choices(&[], &[]);
@@ -321,8 +328,15 @@ impl Desktop {
         }
         // Check the sources for new files once a minute, in the window or from the tray.
         let now = ctx.input(|i| i.time);
-        ctx.request_repaint_after(std::time::Duration::from_secs(60));
+        ctx.request_repaint_after(std::time::Duration::from_secs(if self.offline { 5 } else { 60 }));
         if self.task.is_some() || self.builder.is_some() || !self.dialog.is_empty() {
+            return;
+        }
+        if self.offline {
+            // Nothing works without the drive; load the catalog as soon as it is back.
+            if !unplugged(&self.profile().root) {
+                self.load(ctx)
+            }
             return;
         }
         if self.open_review {
@@ -360,7 +374,11 @@ impl Desktop {
         }
         let t = self.probe.take().unwrap();
         // A probe for a profile the user has since left says nothing about the current one.
-        if !t.error.is_empty() || t.request["root"] != json!(self.profile().root) {
+        if t.request["root"] != json!(self.profile().root) {
+            return;
+        }
+        if !t.error.is_empty() {
+            self.offline = unplugged(&self.profile().root);
             return;
         }
         self.probed(ctx, &t)
@@ -412,6 +430,7 @@ impl Desktop {
                 "progress" | "done" => t.progress = msg,
                 "picked" => self.picked = msg["path"].as_str().unwrap_or_default().to_string(),
                 "cleancheck" | "cleaned" => self.clean = msg,
+                "copied" | "restored" => self.report = msg,
                 "error" => {
                     t.error = msg["message"]
                         .as_str()
@@ -457,6 +476,18 @@ impl Desktop {
         let t = self.task.take().unwrap();
         if t.cmd == "thumb" {
             return;
+        }
+        if !t.error.is_empty() {
+            self.offline = unplugged(&self.profile().root)
+        } else if t.cmd != "pick" {
+            self.offline = false
+        }
+        // A restore always reports; a backup only when something was left out.
+        if matches!(t.cmd.as_str(), "copy" | "restore")
+            && !self.report.is_null()
+            && (t.cmd == "restore" || report_failed(&self.report))
+        {
+            self.dialog = "Report".into()
         }
         if t.cmd == "cleancheck" {
             if t.error.is_empty() {
@@ -530,6 +561,7 @@ impl Desktop {
                     self.set_view(View::Folders, "General");
                     self.load(ctx)
                 }
+                "restore" => self.submit_restore(ctx, path),
                 "export" => {
                     self.picked = path;
                     self.dialog = "Copy to".into()
@@ -547,6 +579,12 @@ impl Desktop {
         let errors = t.progress["errors"].as_u64().unwrap_or(0);
         if matches!(t.cmd.as_str(), "scan" | "standalone" | "untrack") {
             self.scan_errors = errors;
+            self.missing = t.progress["missing"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.as_str().map(String::from))
+                .collect();
         }
         let fresh = if t.cmd == "scan" && std::mem::take(&mut self.auto_scan) {
             count_new(&self.files, &t.result)
@@ -590,6 +628,10 @@ impl Desktop {
                 let _ = w.tx.send(format!("found {fresh}"));
             }
         }
+        if t.cmd == "restore" && t.request["destination"] == "" {
+            // The files are back in their sources: scan so they are listed as originals again.
+            self.dirty = true
+        }
         self.status = match t.cmd.as_str() {
             "scan" if fresh > 0 => format!(
                 "{} new file{} found    ·    {} files    ·    {} on hold",
@@ -604,10 +646,7 @@ impl Desktop {
                 num(self.files.len()),
                 self.profile().held
             ),
-            "copy" => format!(
-                "{} copies verified. Originals retained.",
-                t.request["files"].as_array().map_or(0, |x| x.len())
-            ),
+            "copy" | "restore" => report_status(&self.report),
             "edit" => "Changes saved to the local catalog.".into(),
             "clean" => format!(
                 "{} originals deleted after verification. Copies kept in the backup folder.",
@@ -662,8 +701,13 @@ impl Desktop {
             .map(|(i, _)| i)
             .collect();
         if self.output.is_empty() {
-            self.status =
-                "No ready files in this selection. Check Review or scan your sources.".into();
+            self.status = if self.offline {
+                "Connect the backup drive first.".into()
+            } else if self.selected.iter().any(|&i| self.files[i].removed) {
+                "The originals are gone, so there is nothing new to copy. Use Restore to get them back.".into()
+            } else {
+                "No ready files in this selection. Check Review or scan your sources.".into()
+            };
             return;
         }
         self.picked.clear();
@@ -682,8 +726,29 @@ impl Desktop {
                 json!({"path":f.path,"hash":f.hash,"placement":f.output(self.view,&self.filter)})
             })
             .collect();
+        self.report = Value::Null;
         self.launch(ctx,json!({"cmd":"copy","files":entries,"destination":self.picked,"restricted":self.view==View::Explicit}));
         self.picked.clear()
+    }
+    /// Asks where to restore the selected files that have a backup copy.
+    fn restore_dialog(&mut self) {
+        self.output = self.selected.iter().copied().filter(|&i| self.files[i].restorable()).collect();
+        if self.output.is_empty() {
+            self.status = "Nothing to restore: this selection has no backup copies.".into()
+        } else {
+            self.dialog = "Restore".into()
+        }
+    }
+    /// Restores `output` below `destination`, or to the original folders when it is empty.
+    fn submit_restore(&mut self, ctx: &Context, destination: String) {
+        let files: Vec<_> = self
+            .output
+            .iter()
+            .filter_map(|&i| self.files.get(i))
+            .map(|f| json!({"path":f.path,"hash":f.hash}))
+            .collect();
+        self.report = Value::Null;
+        self.launch(ctx, json!({"cmd":"restore","files":files,"destination":destination,"restricted":self.view==View::Explicit}))
     }
     fn selection(&self) -> Vec<FileItem> {
         self.selected
@@ -700,6 +765,7 @@ impl Desktop {
         match action.as_str() {
             "Backup" => self.copy_dialog(ctx, true, false),
             "Copy to" => self.copy_dialog(ctx, true, true),
+            "Restore" => self.restore_dialog(),
             "Standalone" | "Remove Standalone" | "Stop tracking" => {
                 if let Some(r) = &self.current {
                     self.value = r.key.replace("\\\\", "\\");
@@ -933,6 +999,63 @@ impl Desktop {
             })
             .count()
     }
+    /// What a backup, copy or restore did, and which files it couldn't handle.
+    fn report_dialog(&mut self, ctx: &Context) {
+        let r = &self.report;
+        let failed = r["failedCount"].as_u64().unwrap_or(0) as usize;
+        let stopped = r["stopped"].as_str().unwrap_or("");
+        let restore = r["kind"] == "restored";
+        let word = |n: usize| if n == 1 { "file" } else { "files" };
+        let heading = if failed > 0 {
+            format!("{} {} {} not {}", num(failed), word(failed), if failed == 1 { "was" } else { "were" }, if restore { "restored" } else { "copied" })
+        } else {
+            "Restore complete".into()
+        };
+        let mut close = false;
+        let modal = Modal::new(Id::unique("bitburrow-report"))
+            .frame(
+                Frame::new()
+                    .fill(WHITE)
+                    .stroke(Stroke::new(1., Color32::from_rgb(185, 201, 211)))
+                    .inner_margin(Margin::same(22)),
+            )
+            .backdrop_color(Color32::from_rgba_unmultiplied(17, 43, 59, 107))
+            .show(ctx, |ui| {
+                ui.set_width(470.);
+                ui.spacing_mut().item_spacing.y = 8.;
+                ui.add(Label::new(RichText::new(heading).font(FontId::new(18., FontFamily::Name("heading".into()))).color(INK)).wrap());
+                ui.add(Label::new(RichText::new(report_status(r)).size(13.5).color(MUTED)).wrap());
+                if !stopped.is_empty() {
+                    ui.add(Label::new(RichText::new(format!("Stopped early: {stopped}")).size(13.5).color(RED)).wrap());
+                }
+                let list = r["failed"].as_array().map_or(&[][..], |x| x.as_slice());
+                if !list.is_empty() {
+                    ScrollArea::vertical().max_height(220.).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for f in list {
+                            ui.add(Label::new(RichText::new(f["name"].as_str().unwrap_or("")).size(13.5).color(INK)).wrap());
+                            ui.add(Label::new(RichText::new(f["reason"].as_str().unwrap_or("")).size(12.).color(MUTED)).wrap());
+                        }
+                    });
+                }
+                if failed > 0 {
+                    let next = if restore {
+                        "The backup copies are untouched. Fix the cause, then restore these files again."
+                    } else {
+                        "The originals are untouched. Fix the cause, scan again, then back up the rest."
+                    };
+                    ui.add(Label::new(RichText::new(next).size(13.5).color(MUTED)).wrap());
+                }
+                ui.add_space(10.);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    close = ui.add(Button::new(RichText::new("Close (Esc)").color(WHITE)).fill(TEAL)).clicked();
+                });
+            });
+        if close || modal.should_close() {
+            self.dialog.clear();
+            self.shown.clear();
+        }
+    }
     fn dialog(&mut self, ctx: &Context) {
         let title = self.dialog.clone();
         if title.is_empty() {
@@ -955,6 +1078,9 @@ impl Desktop {
             }
             return;
         }
+        if title == "Report" {
+            return self.report_dialog(ctx);
+        }
         let idle = self.task.is_none();
         let n = self.selected.len();
         let word = |n: usize| if n == 1 { "file" } else { "files" };
@@ -969,6 +1095,11 @@ impl Desktop {
             "Copy to" => (
                 format!("Copy {} {} to {}", num(self.output.len()), word(self.output.len()), leaf(&self.picked)),
                 format!("Copy {} {} (Enter)", num(self.output.len()), word(self.output.len())),
+                false,
+            ),
+            "Restore" => (
+                format!("Restore {} {} from {profile}", num(self.output.len()), word(self.output.len())),
+                "Put back (Enter)".into(),
                 false,
             ),
             "Standalone" => ("Treat this folder as one item?".into(), "Apply and scan (Enter)".into(), false),
@@ -996,6 +1127,7 @@ impl Desktop {
         let mut confirm = false;
         let mut cancel = false;
         let mut quit = false;
+        let mut elsewhere = false;
         let modal = Modal::new(Id::unique("bitburrow-dialog"))
             .frame(
                 Frame::new()
@@ -1108,6 +1240,28 @@ impl Desktop {
                                     );
                                 });
                         }
+                    }
+                    "Restore" => {
+                        let bytes: u64 = self.output.iter().map(|&i| self.files[i].bytes).sum();
+                        muted(
+                            ui,
+                            &format!(
+                                "{}. Put {} back in the original folder, or choose another folder and BitBurrow recreates the subfolders there.",
+                                size(bytes),
+                                if self.output.len() == 1 { "it" } else { "them" }
+                            ),
+                        );
+                        let names = self
+                            .output
+                            .iter()
+                            .take(5)
+                            .map(|&i| {
+                                let f = &self.files[i];
+                                if f.private() || !f.group.is_empty() { "Protected file".into() } else { f.path.clone() }
+                            })
+                            .collect();
+                        file_list(ui, names, self.output.len());
+                        muted(ui, "Each copy is checked before it is written. Nothing is overwritten: if a different file is in the way, the restored one gets a numbered name.");
                     }
                     "Standalone" | "Remove Standalone" => {
                         ui.add(Label::new(RichText::new(&self.value).size(13.5)).wrap());
@@ -1263,6 +1417,9 @@ impl Desktop {
                         if title == "Close BitBurrow" && ui.button("Quit BitBurrow").clicked() {
                             quit = true
                         }
+                        if title == "Restore" && ui.add_enabled(ok, Button::new("Choose a folder…")).clicked() {
+                            elsewhere = true
+                        }
                         let cancel_label = if discard { "Keep editing (Esc)" } else { "Cancel (Esc)" };
                         let b = if discard {
                             Button::new(RichText::new(cancel_label).color(WHITE)).fill(TEAL)
@@ -1292,6 +1449,9 @@ impl Desktop {
             }
             self.dialog.clear();
             self.quit(ctx)
+        } else if elsewhere {
+            self.dialog.clear();
+            self.pick(ctx, "restore")
         } else if confirm {
             self.confirm_dialog(ctx, &title);
             self.dialog.clear()
@@ -1316,6 +1476,7 @@ impl Desktop {
         let mut files = self.selection();
         match title {
             "Back up" | "Copy to" => self.submit_copy(ctx),
+            "Restore" => self.submit_restore(ctx, String::new()),
             "Standalone" | "Remove Standalone" => self.launch(
                 ctx,
                 json!({"cmd":"standalone","path":self.value,"enable":title=="Standalone"}),

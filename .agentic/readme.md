@@ -20,10 +20,11 @@ One person (the owner) backing up a personal Windows PC — photos, videos, docu
 | Catalog search | Search by date, path, filename, tag; Timeline collection by year | must |
 | Monitoring | Rescan when sources change while the app is open | should |
 | Copy to… | Export a verified independent copy of a selection | should |
+| Restore | Put verified copies back, also for deleted originals; never overwrites | must |
 | Physical organization / migration | Apply a virtual structure to real files | later — locked (`../docs/BitBurrow_PLAN.md`) |
 
 **Parked:** see `proposed.md`.
 **Out of scope:** cloud sync, encryption of the catalog, deleting originals automatically.
 
 ## Status
-Version 0.6.0 (tags v0.3.0, v0.4.0, v0.5.0, v0.5.1, v0.5.2, v0.6.0) — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the Forge catalog. Earlier history: WPF previews (up to 0.27) (see `../docs/`).
+Version 0.7.0, not tagged or released yet; latest release 0.6.0 (tags v0.3.0, v0.4.0, v0.5.0, v0.5.1, v0.5.2, v0.6.0) — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the Forge catalog. Earlier history: WPF previews (up to 0.27) (see `../docs/`).

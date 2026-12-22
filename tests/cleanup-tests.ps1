@@ -73,6 +73,8 @@ function Invoke-Engine([hashtable]$req, [int]$CancelAfterProgress = -1, [int]$Ti
     $psi.UseShellExecute = $false; $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true
     $psi.RedirectStandardError = $true; $psi.CreateNoWindow = $true
     $psi.StandardOutputEncoding = New-Object Text.UTF8Encoding $false
+    # Process.Start wraps stdin in Console.InputEncoding; a UTF-8 console would send a BOM ahead of the request.
+    try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch {}
     $p = [Diagnostics.Process]::Start($psi)
     $enc = New-Object Text.UTF8Encoding $false
     $in = New-Object IO.StreamWriter($p.StandardInput.BaseStream, $enc); $in.AutoFlush = $true
