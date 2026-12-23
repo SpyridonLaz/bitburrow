@@ -5,7 +5,10 @@ $exe=(Resolve-Path (Join-Path $PSScriptRoot '..\target\BitBurrow.Engine.exe')).P
 $tmp=Join-Path ([IO.Path]::GetTempPath()) ("bb-e2e-"+[guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory $tmp|Out-Null
 $script:fail=0; $script:count=0
-function Run($obj){ @(($obj|ConvertTo-Json -Compress)|& $exe 2>&1|ForEach-Object{"$_"}) }
+function Run($obj){
+  # The pipe to the engine takes Console.InputEncoding; a UTF-8 console would send a BOM ahead of the request.
+  try { [Console]::InputEncoding = New-Object Text.UTF8Encoding $false } catch {}
+  @(($obj|ConvertTo-Json -Compress)|& $exe 2>&1|ForEach-Object{"$_"}) }
 function Check($ok,$name){ $script:count++; if($ok){"OK $name"}else{"FAIL $name";$script:fail++} }
 function Fresh($name){ $p=Join-Path $tmp $name; New-Item -ItemType Directory $p|Out-Null; $p }
 function Has($out,$kind){ @($out|Where-Object{$_ -match ('"kind":"'+$kind+'"')}).Count -gt 0 }

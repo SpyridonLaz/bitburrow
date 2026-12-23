@@ -2,6 +2,20 @@
 
 Newest first. One line per change.
 
+## 2026-12-22 (branch backup-safety)
+- Previews: a still frame for videos, "Backup only" files shown from their copy, EXIF rotation applied, and the reason shown when a preview fails
+- "Backup only" files that were never approved stay without a preview until they are, also in catalogs from 0.6.0 (`withheld`); `tests/preview-tests.ps1` (199 checks)
+- A banner says when detection is off because the model files are missing or damaged; `build.ps1` copies `Models` beside the output
+- Version 0.7.0 (not tagged or released yet)
+- Deleted originals stay listed as "Backup only"; renamed or moved ones keep their copy instead of being copied twice
+- Files a scan can't read (locked, no access) stay listed as they were
+- New **Restore…** (engine `restore`): puts verified copies back in place or in a chosen folder, never overwriting
+- A backup no longer stops at the first bad file: the rest is copied and a report lists what failed and why
+- Missing drives: clear messages, other sources still scan, the catalog reloads when the backup drive returns; cleanup refuses while a source is missing
+- Backup records of renamed files are saved together with the list, so a cancelled or killed scan changes neither
+- `tests/safety-tests.ps1` (417 checks; `-Part n -Of m` splits it to run side by side); rare open cases: R-52 to R-55 in `risks.md`
+- New copies keep the original's modified date; a failed copy no longer leaves a partial `.part` file
+
 ## 2026-12-17
 - Added `.github/workflows/cache.yml` to warm the Rust release cache on `main`; updated `app-suite-launcher` repo references to `forge-launcher`
 - Released 0.6.0 (merged `source-cleanup`: opt-in **Delete source files…**, numbered copies for changed files, separate backup folders for same-named standalone folders; renamed App Suite Launcher references to Forge)

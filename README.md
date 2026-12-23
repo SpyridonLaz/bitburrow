@@ -1,4 +1,4 @@
-# BitBurrow 0.6.0
+# BitBurrow 0.7.0
 
 **Windows x64**
 
@@ -11,7 +11,8 @@ Run `bitburrow.exe` to open the Rust + egui dashboard. Keep `BitBurrow.Engine.ex
 1. Select the destination on **Dashboard** or use **Add backup**. Downloads is the default.
 2. Open **Collect files**. Drop source folders or choose **Open folder**. **Scan only** uses the destination itself when the source list is empty. Source changes can trigger a rescan of the current backup while the app is open.
 3. Use **Collections > Default** for the source hierarchy, or create a collection from the two-pane picker. Right-click a file to edit its alias or classification.
-4. Review the copy scope. **Start backup** writes into `.bitburrow\Backup` at the destination. **Copy to** exports an independent copy to a chosen folder. The worker checks SHA-256 and retains originals. A copy on the same drive will not protect you against drive failure. Scan again to recheck cached status.
+4. Review the copy scope. **Start backup** writes into `.bitburrow\Backup` at the destination. **Copy to** exports an independent copy to a chosen folder. The worker checks SHA-256 and retains originals. A copy on the same drive will not protect you against drive failure. Scan again to recheck cached status. Files that could not be copied are listed with the reason; the rest are still backed up.
+5. To get files back, right-click them and choose **Restore**. They go to their original folders or to a folder you pick, and nothing is overwritten.
 
 ## Explicit content
 
@@ -84,16 +85,16 @@ Select a row or use arrow keys to preview. Double-click a row or thumbnail, or p
 ## Get started
 
 1. Extract the complete ZIP to a writable folder on a recent Windows 11 PC (24H2 or newer recommended). Open `bitburrow.exe`. It uses .NET Framework 4.8, Windows ML, Windows OCR, the Windows media codecs and Windows SQLite.
-2. Select **Set up models** with internet access. This fetches two ONNX files from Hugging Face into `Models` beside the executable, checks both SHA-256 digests and runs a blank input through each model. Look for the message that both models passed. If you see a setup error, review the details. A checksum alone cannot confirm compatibility with this Windows build.
-3. You can now disconnect. The scanner runs locally on the CPU. For an offline PC, copy the folder including `Models` from a connected PC after setup. **Check models** runs locally when both verified files are present.
+2. Keep the `Models` folder beside the executable. The release ZIP includes it. If its files are missing or damaged, detection is off: photos and videos wait in **Review** and a banner says so. Extract the ZIP again, then scan again.
+3. The scanner runs locally on the CPU and needs no internet access.
 4. Choose one source folder and a separate folder on the external drive. Choose a short destination path. Start with a small representative folder so you can check classification quality and scan speed.
 5. **Start backup** copies ordinary files immediately. During scanning, open **Review**, select a row and use **Show in folder** to inspect the source. Pick a destination or **Exclude**. Exclude remembers that decision for this content at this path. Pending items have no backup until approved. Check **Errors** for inaccessible files. Run again to retry unresolved items.
 
 ## Backup behavior
 
-Category folders sit under the backup root described above. The source stays in place. Source deletions keep previous copies. Different content at a taken name gets a numbered suffix. The app hashes files with SHA-256 and verifies temporary copies before renaming them. Stop can take time during decoding or inference. Abrupt shutdown or disconnect can leave `.part` files. Rerun after reconnecting.
+Category folders sit under the backup root described above. The source stays in place. Source deletions keep previous copies, and those files stay listed as **Backup only**. Different content at a taken name gets a numbered suffix. The app hashes files with SHA-256 and verifies temporary copies before renaming them. Stop can take time during decoding or inference. Abrupt shutdown or disconnect can leave `.part` files. Rerun after reconnecting.
 
-The drive's `.bitburrow` folder stores the SQLite catalog, including source paths, hashes, tags and decisions. Keep it with the backup. Paths and file contents are unencrypted. Each run lists current source files. Previous versions and files deleted on the PC remain accessible in File Explorer.
+The drive's `.bitburrow` folder stores the SQLite catalog, including source paths, hashes, tags and decisions. Keep it with the backup. Paths and file contents are unencrypted. Each run lists current source files and backed-up files whose originals are gone. Previous versions remain accessible in File Explorer.
 
 Repeat runs reread files for integrity checks and reuse verified results. Changing the video interval affects new or pending scans. Existing verified copies retain their classifications. A new empty backup root gives a fresh scan. Duplicate review links each additional match to the first known match. Keep the extra path by choosing a copy destination, or skip it.
 
@@ -115,7 +116,7 @@ ID and contract screening uses filename and text cues, English and Greek where W
 
 ## Models and manual setup
 
-The trained weights are separate downloads. To install manually, create `Models` next to `bitburrow.exe` and save the following files with these names. Then select **Check models** or **Set up models**. Expected SHA-256 values are in `src\Models.cs`. The bundled test fixtures cannot pass these checks.
+The trained weights are separate downloads. To install manually, create `Models` next to `bitburrow.exe` and save the following files with these names. Then scan again. Expected SHA-256 values are in `src\Models.cs`. The bundled test fixtures cannot pass these checks.
 
 **`Models\explicit.onnx`** — Marqo NSFW image detection 384, ONNX conversion by KanariKanaru
 

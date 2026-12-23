@@ -28,8 +28,10 @@ pub struct FileItem {
     pub bytes: u64,
     pub verified: bool,
     pub manual: bool,
-    /// The original was deleted by source cleanup; only its verified copy remains.
+    /// The original is gone (deleted by the user or by source cleanup); only its backup copy remains.
     pub removed: bool,
+    /// No preview until the user approves a category.
+    pub withheld: bool,
     pub collections: Vec<String>,
 }
 pub fn leaf(s: &str) -> &str {
@@ -138,6 +140,13 @@ impl FileItem {
     }
     pub fn held(&self) -> bool {
         self.category == "Review"
+    }
+    /// Held only because the detection models are missing or can't be loaded.
+    pub fn undetected(&self) -> bool {
+        self.held() && self.reason.contains("Detection is off")
+    }
+    pub fn restorable(&self) -> bool {
+        self.verified && !self.target.is_empty()
     }
     pub fn name(&self) -> &str {
         if self.alias.is_empty() {
@@ -595,6 +604,32 @@ pub fn engine(request: Value, ctx: eframe::egui::Context) -> Task {
         progress: Value::Null,
     }
 }
+/// Whether a backup location is set but can't be found right now, as when its drive is unplugged.
+pub fn unplugged(root: &str) -> bool {
+    !root.is_empty() && !Path::new(root).is_dir()
+}
+/// Whether a "copied" / "restored" report says something was left out.
+pub fn report_failed(r: &Value) -> bool {
+    r["failedCount"].as_u64().unwrap_or(0) > 0 || r["stopped"].as_str().is_some_and(|s| !s.is_empty())
+}
+/// One line for a "copied" / "restored" report.
+pub fn report_status(r: &Value) -> String {
+    let n = |k: &str| r[k].as_u64().unwrap_or(0) as usize;
+    let files = |k: usize| format!("{} {}", num(k), if k == 1 { "file" } else { "files" });
+    let mut s = if r["kind"] == "restored" {
+        let mut s = format!("{} restored and checked", files(n("restored")));
+        if n("already") > 0 {
+            s += &format!("  ·  {} already in place", num(n("already")))
+        }
+        s
+    } else {
+        format!("{} copied and verified  ·  originals stay in place", files(n("copied")))
+    };
+    if n("failedCount") > 0 {
+        s += &format!("  ·  {} failed", num(n("failedCount")))
+    }
+    s
+}
 /// Tags offered in the file menu: the defaults, then every tag already used on a
 /// non-Explicit file. Explicit files never contribute, so their tags can't leak into ordinary views.
 pub fn tag_choices(files: &[FileItem]) -> Vec<String> {
@@ -992,5 +1027,105 @@ mod tests {
         let p = Prefs { on_close: "tray".into() };
         let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(q.on_close, "tray");
+    }
+    fn backed(verified: bool, target: &str) -> FileItem {
+        FileItem { verified, target: target.into(), ..Default::default() }
+    }
+    #[test]
+    fn restorable_needs_a_verified_copy_with_a_target() {
+        assert!(backed(true, ".bitburrow\\Backup\\a.txt").restorable());
+    }
+    #[test]
+    fn restorable_rejects_unverified_file_with_target() {
+        assert!(!backed(false, ".bitburrow\\Backup\\a.txt").restorable());
+    }
+    #[test]
+    fn restorable_rejects_verified_file_without_target() {
+        assert!(!backed(true, "").restorable());
+    }
+    #[test]
+    fn unplugged_is_false_for_blank_root() {
+        assert!(!unplugged(""));
+    }
+    #[test]
+    fn unplugged_is_false_for_an_existing_folder() {
+        assert!(!unplugged(env!("CARGO_MANIFEST_DIR")));
+    }
+    #[test]
+    fn unplugged_is_true_for_a_missing_folder() {
+        let gone = Path::new(env!("CARGO_MANIFEST_DIR")).join("no-such-folder-for-unplugged-test");
+        assert!(unplugged(&gone.to_string_lossy()));
+    }
+    #[test]
+    fn unplugged_is_true_when_the_root_is_a_file() {
+        let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+        assert!(unplugged(&file.to_string_lossy()));
+    }
+    #[test]
+    fn report_failed_is_false_for_a_clean_report() {
+        assert!(!report_failed(&serde_json::json!({"copied":3,"failedCount":0,"stopped":""})));
+    }
+    #[test]
+    fn report_failed_is_false_when_fields_are_missing() {
+        assert!(!report_failed(&serde_json::json!({})));
+    }
+    #[test]
+    fn report_failed_is_true_for_a_failed_file() {
+        assert!(report_failed(&serde_json::json!({"failedCount":1,"stopped":""})));
+    }
+    #[test]
+    fn report_failed_is_true_for_a_stopped_run_without_failures() {
+        assert!(report_failed(&serde_json::json!({"failedCount":0,"stopped":"The drive is full."})));
+    }
+    #[test]
+    fn report_status_copied_keeps_originals_message() {
+        let r = serde_json::json!({"kind":"copied","copied":2,"failedCount":0,"stopped":""});
+        assert_eq!(report_status(&r), "2 files copied and verified  \u{b7}  originals stay in place");
+    }
+    #[test]
+    fn report_status_uses_singular_for_one_file() {
+        let r = serde_json::json!({"kind":"copied","copied":1});
+        assert_eq!(report_status(&r), "1 file copied and verified  \u{b7}  originals stay in place");
+    }
+    #[test]
+    fn report_status_copied_appends_failed_count_with_separators() {
+        let r = serde_json::json!({"kind":"copied","copied":12000,"failedCount":1500});
+        assert_eq!(report_status(&r), "12,000 files copied and verified  \u{b7}  originals stay in place  \u{b7}  1,500 failed");
+    }
+    #[test]
+    fn report_status_restored_omits_zero_already_and_failed() {
+        let r = serde_json::json!({"kind":"restored","restored":0,"already":0,"failedCount":0});
+        assert_eq!(report_status(&r), "0 files restored and checked");
+    }
+    #[test]
+    fn report_status_restored_lists_already_and_failed() {
+        let r = serde_json::json!({"kind":"restored","restored":2,"already":3,"failedCount":1});
+        assert_eq!(report_status(&r), "2 files restored and checked  \u{b7}  3 already in place  \u{b7}  1 failed");
+    }
+    fn reasoned(category: &str, reason: &str) -> FileItem {
+        FileItem { category: category.into(), reason: reason.into(), ..Default::default() }
+    }
+    #[test]
+    fn undetected_is_true_for_a_file_held_because_detection_is_off() {
+        for reason in [
+            "Scan incomplete \u{2022} Detection is off: model files missing",
+            "Scan incomplete \u{2022} Detection is off: the models can't be loaded (0x80070020)",
+            "Scan incomplete \u{2022} Detection is off: model files missing \u{2022} Possible ID or contract",
+        ] {
+            assert!(reasoned("Review", reason).undetected(), "{reason}");
+        }
+    }
+    #[test]
+    fn undetected_is_false_for_files_held_for_other_reasons() {
+        for reason in ["", "Possible ID or contract", "Scan incomplete \u{2022} No video duration.", "Exact duplicate"] {
+            assert!(!reasoned("Review", reason).undetected(), "{reason}");
+        }
+    }
+    #[test]
+    fn undetected_is_false_once_the_file_is_no_longer_held() {
+        for category in ["Images", "Videos", "Explicit", ""] {
+            let f = reasoned(category, "Scan incomplete \u{2022} Detection is off: model files missing");
+            assert!(!f.undetected(), "{category}");
+        }
     }
 }

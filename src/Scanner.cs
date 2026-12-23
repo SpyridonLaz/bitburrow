@@ -95,6 +95,24 @@ sealed class Scanner : IDisposable
         return "Generic";
     }
 
+    internal static bool Video(string path) { return Videos.Contains(" "+Path.GetExtension(path).TrimStart('.').ToLowerInvariant()+" "); }
+    // One frame near the start, for the preview.
+    internal MemoryStream Still(string path,int width)
+    {
+        var composition=new MediaComposition();
+        var clip=Finish(MediaClip.CreateFromFileAsync(Finish(StorageFile.GetFileFromPathAsync(path))));
+        composition.Clips.Add(clip);
+        try {
+            var at=TimeSpan.FromSeconds(Math.Min(1,clip.OriginalDuration.TotalSeconds/2));
+            using (var frame=Finish(composition.GetThumbnailAsync(at,width,0,VideoFramePrecision.NearestFrame)))
+            using (var reader=new Windows.Storage.Streams.DataReader(frame.GetInputStreamAt(0))) {
+                var bytes=new byte[Finish(reader.LoadAsync((uint)frame.Size))];
+                reader.ReadBytes(bytes);
+                return new MemoryStream(bytes);
+            }
+        } finally { composition.Clips.Clear(); }
+    }
+
     internal Action<double> VideoProgress;
     public void Inspect(Item item)
     {
@@ -108,8 +126,12 @@ sealed class Scanner : IDisposable
             if (photo || video) {
                 if (mediaError!=null) throw new IOException(mediaError);
                 if (models==null) {
-                    try { models=new Models(); }
-                    catch (Exception ex) { mediaError=ex.GetBaseException().Message; throw; }
+                    // The desktop shows a banner for "Detection is off". Never the raw message: it can quote a
+                    // path with "explicit" in it, which would file the item as Explicit.
+                    if (!File.Exists(Models.Adult) || !File.Exists(Models.Bike)) mediaError="Detection is off: model files missing";
+                    else try { models=new Models(); }
+                    catch (Exception ex) { mediaError="Detection is off: the models can't be loaded (0x"+ex.GetBaseException().HResult.ToString("X8")+")"; }
+                    if (mediaError!=null) throw new IOException(mediaError);
                 }
                 var file=Finish(StorageFile.GetFileFromPathAsync(item.Source));
                 if (photo) {

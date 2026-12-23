@@ -4,9 +4,11 @@
 - [ ] Install BitBurrow 0.6.0 through Forge and confirm it starts
 
 ## Next
-- [ ] Skeptic sign-off on CR-20 in `risks.md` (already fixed and tested in 0.6.0)
+- [ ] Release 0.7.0 (tag `v0.7.0`) after the backup safety PR is merged
+- [ ] Rare cases left open in the backup safety change: R-52 to R-55 in `risks.md` (R-55 has a tested fix there)
 - [ ] Walk **Delete source files…** on disposable data only: corrupt copy, changed original, missing copy, held file, unscanned file, cancel mid-run
-- [ ] Cleaned-up files stay listed in the Folders tree as backed-up entries; decide whether to mark or hide them
+- [ ] Decide: a blurred, opt-in preview for held files? A higher limit than 20% for "possible explicit" (a plain black photo is filed as Explicit)?
+- [ ] Click through previews, the detection banner, Restore, the failure report and unplugging a real source and backup drive on disposable data (only the engine and rendered screens were checked)
 - [ ] Trim `../launcher-entry.json` (description + features) and `../README.md` to what 0.5.0 does: no timeline, storage analytics or duplicate review yet (user choice 2026-12-16)
 - [ ] Port the mock's compact Dashboard/Collect restyle and the "Collection by type" breakdown (`design/window-bar.html`, `#p-dash2` / `#p-collect2`)
 - [ ] Click through the 2026-12-15 UI fixes on disposable data (banners, selection bar, location menu, undo, drop overlay)

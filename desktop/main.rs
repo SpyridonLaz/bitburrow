@@ -43,6 +43,8 @@ struct Desktop {
     reveal: bool,
     thumb: Option<TextureHandle>,
     thumb_key: String,
+    /// Why the selected file has no preview.
+    thumb_error: String,
     task: Option<Task>,
     picker: String,
     picked: String,
@@ -94,6 +96,12 @@ struct Desktop {
     clean: Value,
     /// "I understand" box in the Delete source files dialog.
     agree: bool,
+    /// Result of the last backup, copy or restore ("copied" / "restored" message from the engine).
+    report: Value,
+    /// The backup location of the current profile can't be found (usually an unplugged drive).
+    offline: bool,
+    /// Sources the last scan couldn't find; their items stay listed as they were.
+    missing: Vec<String>,
 }
 struct Undo {
     text: String,
@@ -134,6 +142,7 @@ impl Desktop {
         self.review_banner = false;
         self.scan_errors = 0;
         self.undo = None;
+        self.missing.clear();
         self.files.clear();
         self.folders.clear();
         self.choices = choices(&[], &[]);
@@ -168,6 +177,7 @@ impl Desktop {
         self.current = None;
         self.thumb = None;
         self.thumb_key.clear();
+        self.thumb_error.clear();
         let q = self.search.to_lowercase();
         for (i, f) in self.files.iter().enumerate() {
             if let Some(parts) = f.parts(self.view, &self.filter) {
@@ -321,8 +331,15 @@ impl Desktop {
         }
         // Check the sources for new files once a minute, in the window or from the tray.
         let now = ctx.input(|i| i.time);
-        ctx.request_repaint_after(std::time::Duration::from_secs(60));
+        ctx.request_repaint_after(std::time::Duration::from_secs(if self.offline { 5 } else { 60 }));
         if self.task.is_some() || self.builder.is_some() || !self.dialog.is_empty() {
+            return;
+        }
+        if self.offline {
+            // Nothing works without the drive; load the catalog as soon as it is back.
+            if !unplugged(&self.profile().root) {
+                self.load(ctx)
+            }
             return;
         }
         if self.open_review {
@@ -360,7 +377,11 @@ impl Desktop {
         }
         let t = self.probe.take().unwrap();
         // A probe for a profile the user has since left says nothing about the current one.
-        if !t.error.is_empty() || t.request["root"] != json!(self.profile().root) {
+        if t.request["root"] != json!(self.profile().root) {
+            return;
+        }
+        if !t.error.is_empty() {
+            self.offline = unplugged(&self.profile().root);
             return;
         }
         self.probed(ctx, &t)
@@ -412,6 +433,7 @@ impl Desktop {
                 "progress" | "done" => t.progress = msg,
                 "picked" => self.picked = msg["path"].as_str().unwrap_or_default().to_string(),
                 "cleancheck" | "cleaned" => self.clean = msg,
+                "copied" | "restored" => self.report = msg,
                 "error" => {
                     t.error = msg["message"]
                         .as_str()
@@ -456,7 +478,22 @@ impl Desktop {
         }
         let t = self.task.take().unwrap();
         if t.cmd == "thumb" {
+            if self.current.as_ref().is_some_and(|r| t.request["path"] == r.key.as_str()) {
+                self.thumb_error = t.error
+            }
             return;
+        }
+        if !t.error.is_empty() {
+            self.offline = unplugged(&self.profile().root)
+        } else if t.cmd != "pick" {
+            self.offline = false
+        }
+        // A restore always reports; a backup only when something was left out.
+        if matches!(t.cmd.as_str(), "copy" | "restore")
+            && !self.report.is_null()
+            && (t.cmd == "restore" || report_failed(&self.report))
+        {
+            self.dialog = "Report".into()
         }
         if t.cmd == "cleancheck" {
             if t.error.is_empty() {
@@ -530,6 +567,7 @@ impl Desktop {
                     self.set_view(View::Folders, "General");
                     self.load(ctx)
                 }
+                "restore" => self.submit_restore(ctx, path),
                 "export" => {
                     self.picked = path;
                     self.dialog = "Copy to".into()
@@ -547,6 +585,12 @@ impl Desktop {
         let errors = t.progress["errors"].as_u64().unwrap_or(0);
         if matches!(t.cmd.as_str(), "scan" | "standalone" | "untrack") {
             self.scan_errors = errors;
+            self.missing = t.progress["missing"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|p| p.as_str().map(String::from))
+                .collect();
         }
         let fresh = if t.cmd == "scan" && std::mem::take(&mut self.auto_scan) {
             count_new(&self.files, &t.result)
@@ -590,6 +634,10 @@ impl Desktop {
                 let _ = w.tx.send(format!("found {fresh}"));
             }
         }
+        if t.cmd == "restore" && t.request["destination"] == "" {
+            // The files are back in their sources: scan so they are listed as originals again.
+            self.dirty = true
+        }
         self.status = match t.cmd.as_str() {
             "scan" if fresh > 0 => format!(
                 "{} new file{} found    ·    {} files    ·    {} on hold",
@@ -604,10 +652,7 @@ impl Desktop {
                 num(self.files.len()),
                 self.profile().held
             ),
-            "copy" => format!(
-                "{} copies verified. Originals retained.",
-                t.request["files"].as_array().map_or(0, |x| x.len())
-            ),
+            "copy" | "restore" => report_status(&self.report),
             "edit" => "Changes saved to the local catalog.".into(),
             "clean" => format!(
                 "{} originals deleted after verification. Copies kept in the backup folder.",
@@ -662,8 +707,13 @@ impl Desktop {
             .map(|(i, _)| i)
             .collect();
         if self.output.is_empty() {
-            self.status =
-                "No ready files in this selection. Check Review or scan your sources.".into();
+            self.status = if self.offline {
+                "Connect the backup drive first.".into()
+            } else if self.selected.iter().any(|&i| self.files[i].removed) {
+                "The originals are gone, so there is nothing new to copy. Use Restore to get them back.".into()
+            } else {
+                "No ready files in this selection. Check Review or scan your sources.".into()
+            };
             return;
         }
         self.picked.clear();
@@ -682,8 +732,29 @@ impl Desktop {
                 json!({"path":f.path,"hash":f.hash,"placement":f.output(self.view,&self.filter)})
             })
             .collect();
+        self.report = Value::Null;
         self.launch(ctx,json!({"cmd":"copy","files":entries,"destination":self.picked,"restricted":self.view==View::Explicit}));
         self.picked.clear()
+    }
+    /// Asks where to restore the selected files that have a backup copy.
+    fn restore_dialog(&mut self) {
+        self.output = self.selected.iter().copied().filter(|&i| self.files[i].restorable()).collect();
+        if self.output.is_empty() {
+            self.status = "Nothing to restore: this selection has no backup copies.".into()
+        } else {
+            self.dialog = "Restore".into()
+        }
+    }
+    /// Restores `output` below `destination`, or to the original folders when it is empty.
+    fn submit_restore(&mut self, ctx: &Context, destination: String) {
+        let files: Vec<_> = self
+            .output
+            .iter()
+            .filter_map(|&i| self.files.get(i))
+            .map(|f| json!({"path":f.path,"hash":f.hash}))
+            .collect();
+        self.report = Value::Null;
+        self.launch(ctx, json!({"cmd":"restore","files":files,"destination":destination,"restricted":self.view==View::Explicit}))
     }
     fn selection(&self) -> Vec<FileItem> {
         self.selected
@@ -700,6 +771,7 @@ impl Desktop {
         match action.as_str() {
             "Backup" => self.copy_dialog(ctx, true, false),
             "Copy to" => self.copy_dialog(ctx, true, true),
+            "Restore" => self.restore_dialog(),
             "Standalone" | "Remove Standalone" | "Stop tracking" => {
                 if let Some(r) = &self.current {
                     self.value = r.key.replace("\\\\", "\\");
@@ -757,7 +829,10 @@ impl Desktop {
                         f.category = match reason {
                             "ID or contract" | "Duplicate" | "Incomplete scan" => "Review",
                             "Possible explicit" => "Explicit",
-                            other => other,
+                            other => {
+                                f.withheld = false;
+                                other
+                            }
                         }
                         .into()
                     }
@@ -933,6 +1008,63 @@ impl Desktop {
             })
             .count()
     }
+    /// What a backup, copy or restore did, and which files it couldn't handle.
+    fn report_dialog(&mut self, ctx: &Context) {
+        let r = &self.report;
+        let failed = r["failedCount"].as_u64().unwrap_or(0) as usize;
+        let stopped = r["stopped"].as_str().unwrap_or("");
+        let restore = r["kind"] == "restored";
+        let word = |n: usize| if n == 1 { "file" } else { "files" };
+        let heading = if failed > 0 {
+            format!("{} {} {} not {}", num(failed), word(failed), if failed == 1 { "was" } else { "were" }, if restore { "restored" } else { "copied" })
+        } else {
+            "Restore complete".into()
+        };
+        let mut close = false;
+        let modal = Modal::new(Id::unique("bitburrow-report"))
+            .frame(
+                Frame::new()
+                    .fill(WHITE)
+                    .stroke(Stroke::new(1., Color32::from_rgb(185, 201, 211)))
+                    .inner_margin(Margin::same(22)),
+            )
+            .backdrop_color(Color32::from_rgba_unmultiplied(17, 43, 59, 107))
+            .show(ctx, |ui| {
+                ui.set_width(470.);
+                ui.spacing_mut().item_spacing.y = 8.;
+                ui.add(Label::new(RichText::new(heading).font(FontId::new(18., FontFamily::Name("heading".into()))).color(INK)).wrap());
+                ui.add(Label::new(RichText::new(report_status(r)).size(13.5).color(MUTED)).wrap());
+                if !stopped.is_empty() {
+                    ui.add(Label::new(RichText::new(format!("Stopped early: {stopped}")).size(13.5).color(RED)).wrap());
+                }
+                let list = r["failed"].as_array().map_or(&[][..], |x| x.as_slice());
+                if !list.is_empty() {
+                    ScrollArea::vertical().max_height(220.).show(ui, |ui| {
+                        ui.set_width(ui.available_width());
+                        for f in list {
+                            ui.add(Label::new(RichText::new(f["name"].as_str().unwrap_or("")).size(13.5).color(INK)).wrap());
+                            ui.add(Label::new(RichText::new(f["reason"].as_str().unwrap_or("")).size(12.).color(MUTED)).wrap());
+                        }
+                    });
+                }
+                if failed > 0 {
+                    let next = if restore {
+                        "The backup copies are untouched. Fix the cause, then restore these files again."
+                    } else {
+                        "The originals are untouched. Fix the cause, scan again, then back up the rest."
+                    };
+                    ui.add(Label::new(RichText::new(next).size(13.5).color(MUTED)).wrap());
+                }
+                ui.add_space(10.);
+                ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                    close = ui.add(Button::new(RichText::new("Close (Esc)").color(WHITE)).fill(TEAL)).clicked();
+                });
+            });
+        if close || modal.should_close() {
+            self.dialog.clear();
+            self.shown.clear();
+        }
+    }
     fn dialog(&mut self, ctx: &Context) {
         let title = self.dialog.clone();
         if title.is_empty() {
@@ -955,6 +1087,9 @@ impl Desktop {
             }
             return;
         }
+        if title == "Report" {
+            return self.report_dialog(ctx);
+        }
         let idle = self.task.is_none();
         let n = self.selected.len();
         let word = |n: usize| if n == 1 { "file" } else { "files" };
@@ -969,6 +1104,11 @@ impl Desktop {
             "Copy to" => (
                 format!("Copy {} {} to {}", num(self.output.len()), word(self.output.len()), leaf(&self.picked)),
                 format!("Copy {} {} (Enter)", num(self.output.len()), word(self.output.len())),
+                false,
+            ),
+            "Restore" => (
+                format!("Restore {} {} from {profile}", num(self.output.len()), word(self.output.len())),
+                "Put back (Enter)".into(),
                 false,
             ),
             "Standalone" => ("Treat this folder as one item?".into(), "Apply and scan (Enter)".into(), false),
@@ -996,6 +1136,7 @@ impl Desktop {
         let mut confirm = false;
         let mut cancel = false;
         let mut quit = false;
+        let mut elsewhere = false;
         let modal = Modal::new(Id::unique("bitburrow-dialog"))
             .frame(
                 Frame::new()
@@ -1108,6 +1249,28 @@ impl Desktop {
                                     );
                                 });
                         }
+                    }
+                    "Restore" => {
+                        let bytes: u64 = self.output.iter().map(|&i| self.files[i].bytes).sum();
+                        muted(
+                            ui,
+                            &format!(
+                                "{}. Put {} back in the original folder, or choose another folder and BitBurrow recreates the subfolders there.",
+                                size(bytes),
+                                if self.output.len() == 1 { "it" } else { "them" }
+                            ),
+                        );
+                        let names = self
+                            .output
+                            .iter()
+                            .take(5)
+                            .map(|&i| {
+                                let f = &self.files[i];
+                                if f.private() || !f.group.is_empty() { "Protected file".into() } else { f.path.clone() }
+                            })
+                            .collect();
+                        file_list(ui, names, self.output.len());
+                        muted(ui, "Each copy is checked before it is written. Nothing is overwritten: if a different file is in the way, the restored one gets a numbered name.");
                     }
                     "Standalone" | "Remove Standalone" => {
                         ui.add(Label::new(RichText::new(&self.value).size(13.5)).wrap());
@@ -1263,6 +1426,9 @@ impl Desktop {
                         if title == "Close BitBurrow" && ui.button("Quit BitBurrow").clicked() {
                             quit = true
                         }
+                        if title == "Restore" && ui.add_enabled(ok, Button::new("Choose a folder…")).clicked() {
+                            elsewhere = true
+                        }
                         let cancel_label = if discard { "Keep editing (Esc)" } else { "Cancel (Esc)" };
                         let b = if discard {
                             Button::new(RichText::new(cancel_label).color(WHITE)).fill(TEAL)
@@ -1292,6 +1458,9 @@ impl Desktop {
             }
             self.dialog.clear();
             self.quit(ctx)
+        } else if elsewhere {
+            self.dialog.clear();
+            self.pick(ctx, "restore")
         } else if confirm {
             self.confirm_dialog(ctx, &title);
             self.dialog.clear()
@@ -1316,6 +1485,7 @@ impl Desktop {
         let mut files = self.selection();
         match title {
             "Back up" | "Copy to" => self.submit_copy(ctx),
+            "Restore" => self.submit_restore(ctx, String::new()),
             "Standalone" | "Remove Standalone" => self.launch(
                 ctx,
                 json!({"cmd":"standalone","path":self.value,"enable":title=="Standalone"}),
@@ -1775,5 +1945,176 @@ mod tests {
             let _ = t.stage(0, 0., 0., 1.);
             let _ = t.stage(9, 0., 0., 1.);
         }
+    }
+    /// A desktop with `key` selected and a finished engine task for `path` waiting to be received.
+    fn finished(cmd: &str, key: &str, path: &str, messages: &[serde_json::Value]) -> Desktop {
+        let (tx, _controls) = std::sync::mpsc::channel();
+        let (send, rx) = std::sync::mpsc::channel();
+        for m in messages {
+            send.send(m.clone()).unwrap();
+        }
+        Desktop {
+            current: Some(Row {
+                name: key.into(),
+                key: key.into(),
+                depth: 0,
+                file: None,
+                count: 0,
+                done: 0,
+                bytes: 0,
+                standalone: false,
+                open: false,
+            }),
+            status: "before".into(),
+            task: Some(Task {
+                cmd: cmd.into(),
+                tx,
+                rx,
+                request: serde_json::json!({"cmd": cmd, "path": path}),
+                result: vec![],
+                folders: vec![],
+                error: String::new(),
+                paused: false,
+                progress: serde_json::Value::Null,
+            }),
+            ..Default::default()
+        }
+    }
+    fn failed(message: &str) -> [serde_json::Value; 2] {
+        [
+            serde_json::json!({"kind": "error", "message": message}),
+            serde_json::json!({"kind": "exit"}),
+        ]
+    }
+    #[test]
+    fn thumb_error_is_kept_for_the_selected_file() {
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &failed("The file changed. Scan again."));
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "The file changed. Scan again.");
+        assert!(d.task.is_none());
+        assert_eq!(d.status, "before", "a failed preview is not a status message");
+    }
+    #[test]
+    fn thumb_error_of_a_file_no_longer_selected_is_dropped() {
+        let mut d = finished("thumb", "C:\\b.jpg", "C:\\a.jpg", &failed("The file changed. Scan again."));
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "");
+        assert!(d.task.is_none());
+    }
+    #[test]
+    fn thumb_error_is_dropped_when_nothing_is_selected() {
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &failed("boom"));
+        d.current = None;
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "");
+    }
+    #[test]
+    fn thumb_error_takes_the_exit_error_of_a_stopped_engine() {
+        let exit = [serde_json::json!({"kind": "exit", "error": "BitBurrow.Engine.exe: not found"})];
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &exit);
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "BitBurrow.Engine.exe: not found");
+    }
+    #[test]
+    fn thumb_without_an_error_leaves_no_note() {
+        let done = [serde_json::json!({"kind": "done"}), serde_json::json!({"kind": "exit"})];
+        let mut d = finished("thumb", "C:\\a.jpg", "C:\\a.jpg", &done);
+        d.receive(&eframe::egui::Context::default());
+        assert_eq!(d.thumb_error, "");
+    }
+    #[test]
+    fn rebuild_clears_thumb_error() {
+        let mut d = desk(&[]);
+        d.thumb_error = "The file changed. Scan again.".into();
+        d.rebuild();
+        assert_eq!(d.thumb_error, "");
+    }
+
+    // `withheld` (no preview): only approving a real category clears it. These read the request the
+    // desktop sends; no engine is beside the test binary, so nothing runs.
+    fn withheld_desk() -> Desktop {
+        Desktop {
+            profiles: vec![Profile::default()],
+            files: vec![FileItem {
+                path: "C:\\s\\a.jpg".into(),
+                category: "Images".into(),
+                reason: "Images".into(),
+                tags: "old".into(),
+                removed: true,
+                withheld: true,
+                ..Default::default()
+            }],
+            selected: [0].into_iter().collect(),
+            ..Default::default()
+        }
+    }
+    fn sent(d: &Desktop) -> serde_json::Value {
+        let request = &d.task.as_ref().expect("no edit was sent").request;
+        assert_eq!(request["cmd"], "edit");
+        request["files"][0].clone()
+    }
+    fn acted(action: &str) -> serde_json::Value {
+        let mut d = withheld_desk();
+        d.action = action.into();
+        d.apply_action(&eframe::egui::Context::default());
+        sent(&d)
+    }
+    fn confirmed(dialog: &str, value: &str) -> serde_json::Value {
+        let ctx = eframe::egui::Context::default();
+        setup(&ctx);
+        let mut d = withheld_desk();
+        d.dialog = dialog.into();
+        d.shown = dialog.into(); // not the frame that opened it, so Enter confirms
+        d.value = value.into();
+        let enter = eframe::egui::Event::Key {
+            key: Key::Enter,
+            physical_key: None,
+            pressed: true,
+            repeat: false,
+            modifiers: Default::default(),
+        };
+        let input = eframe::egui::RawInput { events: vec![enter], ..Default::default() };
+        ctx.begin_pass(input);
+        d.dialog(&ctx);
+        ctx.end_pass().textures_delta.clear();
+        sent(&d)
+    }
+    #[test]
+    fn approving_a_category_clears_withheld() {
+        for name in ["Images", "Videos", "Documents", "Software", "Generic", "Motorcycles"] {
+            let f = acted(&format!("reason:{name}"));
+            assert_eq!((f["category"].as_str(), f["withheld"].as_bool()), (Some(name), Some(false)), "{name}");
+        }
+    }
+    #[test]
+    fn review_reasons_keep_withheld() {
+        for name in ["ID or contract", "Duplicate", "Incomplete scan"] {
+            let f = acted(&format!("reason:{name}"));
+            assert_eq!((f["category"].as_str(), f["withheld"].as_bool()), (Some("Review"), Some(true)), "{name}");
+        }
+    }
+    #[test]
+    fn tag_edits_keep_withheld() {
+        for action in ["tag:new", "tag:old", "clear-tags"] {
+            assert_eq!(acted(action)["withheld"], true, "{action}");
+        }
+    }
+    #[test]
+    fn moving_keeps_withheld() {
+        for action in ["drop:Content\\Trips", "drop:Timeline\\2020", "drop:Mine", "include:Mine"] {
+            assert_eq!(acted(action)["withheld"], true, "{action}");
+        }
+    }
+    #[test]
+    fn rename_and_new_tag_dialogs_keep_withheld() {
+        let f = confirmed("Rename", "b.jpg");
+        assert_eq!((f["alias"].as_str(), f["withheld"].as_bool()), (Some("b.jpg"), Some(true)));
+        let f = confirmed("New tag", "new");
+        assert_eq!((f["tags"].as_str(), f["withheld"].as_bool()), (Some("old, new"), Some(true)));
+    }
+    #[test]
+    fn unmark_dialog_sends_review_and_keeps_withheld() {
+        let f = confirmed("Unmark as Explicit", "");
+        assert_eq!((f["category"].as_str(), f["withheld"].as_bool()), (Some("Review"), Some(true)));
     }
 }
