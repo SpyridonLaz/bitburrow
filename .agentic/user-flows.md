@@ -1,11 +1,11 @@
 # User flows
 
-The egui desktop as of 0.5.2. Screens and labels are the ones in `../desktop/screens.rs`; dialogs are in `../desktop/main.rs` → `dialog()`. One user: the owner.
+The egui desktop as of 0.8.0. Screens and labels are the ones in `../desktop/screens.rs`; dialogs are in `../desktop/main.rs` → `dialog()`. One user: the owner.
 
 1. **First run (owner):** app opens maximised on the **Backup dashboard** with a "Downloads" location → **+ Add backup** or pick a backup location → next action "Scan your first source folder".
 2. **Add sources (owner):** **Collect files** → add a folder (picker or drag folders onto the window; single files are refused) → source appears under **Sources (N)**.
 3. **Scan (owner):** Collect files → **Scan only** (Pause / Resume / Skip file / Cancel while running) → files land in **Default folders** by category (General, Images, Videos, Documents, Software, Generic, Review); Explicit ones only under the **Explicit** tab.
-4. **Review (owner):** amber banner or dashboard "Review N uncertain files" → **Review** category → File details → **Approve category**, or right-click → Reason / Tag → decision is remembered by identity + SHA-256.
+4. **Review (owner):** amber banner or dashboard "Review N uncertain files" → **Review** category → File details → **Approve category**, or right-click → Reason / Tag → decision is remembered by the file's number on the disk + SHA-256, so a rename keeps it.
 5. **Back up (owner):** dashboard "N files ready to copy" → **Back up ready files**, or right-click → **Back up N files** → confirm → verified copies under `.bitburrow\Backup`; held (Review) files are skipped; originals retained. Files that changed, vanished or are locked are left out and listed with the reason in a report; a standalone folder is checked as a whole first and left out if any file in it fails (only a write error on the backup drive can leave part of it; the next backup completes it).
 6. **Copy to… (owner):** select files → right-click → **Copy N files to…** → pick a destination (warned if it is on the same drive as the originals) → independent verified copies.
 7. **Organize (owner):** right-click → Tag, Collections, Rename (alias), Create subfolder, Standalone; **Collections** tab → **New collection** builder (Folders / Files panes, live name check, Cancel asks before discarding). Last edit undoable for 8 s (toast or Ctrl+Z).
@@ -16,4 +16,5 @@ The egui desktop as of 0.5.2. Screens and labels are the ones in `../desktop/scr
 13. **Close (owner):** window ✕ → "Close BitBurrow or keep it running?" → **Keep running in the tray** (tray icon: click to open, menu Open / Quit) or **Quit BitBurrow**; "Remember my choice" skips the prompt (Shift while closing shows it again).
 14. **Restore (owner):** a file whose original is gone stays listed as **Backup only** → right-click → **Restore N files…** (also on files and folders whose originals still exist) → **Put back** in the original folder, or **Choose a folder…** (subfolders are recreated) → report. Nothing is overwritten; a different file in the way gives the restored one a numbered name. Put back files count as normal backed-up originals again.
 15. **Unplugged drive (owner):** backup drive missing → dashboard shows only **Connect <name>** and Collect a banner; the catalog loads by itself when the drive is back. Source drive missing → its files stay listed as they were, the other sources are scanned, and a banner names it.
+16. **Settings (owner):** **Settings** in the app bar → **Video check speed** slider: one frame checked every 1 to 30 seconds (5 by default); saved at once, for all locations, used from the next scan. Videos already backed up are not checked again.
 11. **Help (owner):** **?** or F1 → "What is BitBurrow?" modal with the version.

@@ -2,6 +2,12 @@
 
 Newest first. One line per change.
 
+## 2026-12-23 (branch scan-holds-and-settings)
+- New **Settings** page with one setting, **Video check speed**: seconds between the video frames a scan checks (1 to 30, default 5; it was fixed at 5). Saved in `desktop-prefs.json` as `video_step`, sent to the engine as `sample`
+- Fixed R-53: a file on hold keeps its hold (and tags, alias, collections) when it is renamed to a name another file had seconds before
+- Fixed R-52: a moved file that a scan can't read, with another file at its old name, stays listed through its copy and gets it back at the next scan
+- Released 0.7.0
+
 ## 2026-12-22 (branch backup-safety)
 - Previews: a still frame for videos, "Backup only" files shown from their copy, EXIF rotation applied, and the reason shown when a preview fails
 - "Backup only" files that were never approved stay without a preview until they are, also in catalogs from 0.6.0 (`withheld`); `tests/preview-tests.ps1` (199 checks)

@@ -1382,6 +1382,171 @@ try{
     Check (@($s).Count -eq 250 -and @($s|Where-Object{$_.removed}).Count -eq 0 -and @($s|Where-Object{$_.verified -and $_.target}).Count -eq 250) "every entry of the lost source stays as it was (listed=$(@($s).Count) removed=$(@($s|Where-Object{$_.removed}).Count))"
   }finally{ if($mapped){subst "${letter}:" /D |Out-Null} }
   }
+  if(Mine 8){
+  '# R-53: a file renamed to a name just freed keeps the decisions made on it'
+  # Windows gives such a file that name's old creation time, which is part of its identity. True when it did.
+  function Take-Name($from,$to,$created){
+    if(!(Test-Path -LiteralPath $to)){ Put $to 'a passing file' }
+    (Get-Item -LiteralPath $to).CreationTimeUtc=$created
+    Remove-Item -LiteralPath $to; Move-Item -LiteralPath $from -Destination $to
+    (Get-Item -LiteralPath $to).CreationTimeUtc -eq $created
+  }
+  $then=[datetime]::SpecifyKind([datetime]'2001-02-03T04:05:06',[DateTimeKind]::Utc)
+  function Held-By-Hand($x){ $x -and $x.category -eq 'Review' -and $x.reason -eq 'Manual' -and $x.manual -and !$x.verified }
+
+  $fx=New-Fx 'a.txt','b.txt'; $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'b.txt'; $content=Sha $a
+  $x=At (Entries (Scan $fx)) $a; $x.category='Review';$x.reason='Manual'; $null=Edit $fx $x
+  Check (Take-Name $a $b $then) 'setup: the renamed file took the creation time of the name it got'
+  $s=Entries (Scan $fx); $y=At $s $b
+  Check ($y.identity -ne $x.identity -and $y.hash -eq $content) 'setup: the held file has another identity under its new name'
+  Check (Held-By-Hand $y) "held, never backed up, renamed to a freed name: stays on hold [$($y.category)/$($y.reason)]"
+
+  $null=Copy-Files $fx @($s|Where-Object{$_.category -ne 'Review'})
+  Check (@(Backups $fx|Where-Object{(Sha $_.FullName) -eq $content}).Count -eq 0) 'held, renamed to a freed name: a backup does not copy it'
+  $y=At (Entries (Scan $fx)) $b
+  Check (Held-By-Hand $y) "held, renamed to a freed name: still on hold after another scan [$($y.category)/$($y.reason)]"
+  # The user approves it under the new name; then it goes back to the first name, with the identity it was held under.
+  $y.category='Documents';$y.reason='Manual'; $null=Edit $fx $y; $null=Scan $fx
+  Check (Take-Name $b $a $then.AddYears(2)) 'setup: renamed again to a freed name'
+  $z=At (Entries (Scan $fx)) $a
+  Check ($z.category -eq 'Documents' -and $z.reason -eq 'Manual') "held, approved under another name, renamed again: the approval stays [$($z.category)/$($z.reason)]"
+
+  # The same, back to exactly the identity the old decision was saved under: the newest decision wins, either way.
+  foreach($first in 'Review','Documents'){
+    $last=if($first -eq 'Review'){'Documents'}else{'Review'}
+    $fx=New-Fx 'a.txt','b.txt'; $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'b.txt'
+    (Get-Item -LiteralPath $a).CreationTimeUtc=$then
+    $x=At (Entries (Scan $fx)) $a; $x.category=$first;$x.reason='Manual'; $null=Edit $fx $x
+    $null=Take-Name $a $b $then.AddYears(1)
+    $y=At (Entries (Scan $fx)) $b; $y.category=$last;$y.reason='Manual'; $null=Edit $fx $y
+    $null=Take-Name $b $a $then
+    $z=At (Entries (Scan $fx)) $a
+    Check ($z.identity -eq $x.identity -and $y.identity -ne $x.identity) "setup: $first then $last, the file is back at its first identity"
+    Check ($z.category -eq $last) "$first, then $last under another name, then the first name again: $last stays [$($z.category)/$($z.reason)]"
+  }
+
+  # Display name, tags, collections and category, never backed up.
+  $fx=New-Fx 'a.txt','b.txt'; $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'b.txt'
+  $o=At (Entries (Scan $fx)) $a; $o.alias='nice.txt';$o.tags='beach';$o.collections=@('Trip');$o.category='Images';$o.reason='Manual'; $null=Edit $fx $o
+  $null=Take-Name $a $b $then
+  $y=At (Entries (Scan $fx)) $b
+  Check (Same-Decisions $y $o) "renamed to a freed name: display name, tags, collections and category stay [$($y.alias)|$($y.tags)|$(@($y.collections) -join ',')|$($y.category)]"
+
+  # Other bytes under the old number are another matter: an edited file does not take the hold.
+  $fx=New-Fx 'a.txt'; $a=Join-Path $fx.src 'a.txt'
+  $x=At (Entries (Scan $fx)) $a; $x.category='Review';$x.reason='Manual'; $null=Edit $fx $x
+  Rename-Item -LiteralPath $a 'n.txt'; $edited=Join-Path $fx.src 'n.txt'; Put $edited 'other contents now'
+  Check ((At (Entries (Scan $fx)) $edited).category -eq 'Documents') 'renamed and edited: the hold was for the old bytes only'
+
+  $fx=New-Fx 'a.txt','b.txt'; $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'b.txt'
+  $x=At (Entries (Scan $fx @{sample=30})) $a; $x.category='Review';$x.reason='Manual'; $null=Edit $fx $x
+  $null=Take-Name $a $b $then
+  $y=At (Entries (Scan $fx @{sample=30})) $b
+  Check (Held-By-Hand $y) "scans with sample 30: held, renamed to a freed name, stays on hold [$($y.category)/$($y.reason)]"
+
+  # R-59: a deleted original has the same file number and hash as the renamed file. Its tag or category must not
+  # count as newer than a hold put on the file that is there.
+  foreach($decision in 'tag','category'){ foreach($name in 'a just-freed name','a plain name'){
+    $w="deleted original with a $decision, renamed to $name"
+    $fx=New-Fx 'b.txt'; $b=Join-Path $fx.src 'b.txt'; $c=Join-Path $fx.src 'c.txt'; $d=Join-Path $fx.src 'd.txt'
+    $x=At (Entries (Scan $fx)) $b
+    if($decision -eq 'tag'){$x.tags='beach'}else{$x.category='Images';$x.reason='Manual'}
+    $null=Edit $fx $x; $x=At (Prepare $fx) $b; Remove-Item -LiteralPath (CopyOf $fx $x)
+    if($name -eq 'a plain name'){ Move-Item -LiteralPath $b $c }else{ $null=Take-Name $b $c $then }
+    $s=Entries (Scan $fx); $y=At $s $c
+    Check ($y -and @($s|Where-Object{$_.removed -and $_.hash -eq $x.hash}).Count -eq 1) "setup: ${w}: the old name is listed as a deleted original"
+    $y.category='Review';$y.reason='Manual'; $null=Edit $fx $y; $null=Scan $fx
+    Move-Item -LiteralPath $c $d
+    $s=Entries (Scan $fx); $z=At $s $d
+    Check (Held-By-Hand $z) "${w}, held, renamed again: stays on hold [$($z.category)/$($z.reason)]"
+    $null=Copy-Files $fx @($s|Where-Object{!$_.removed -and $_.category -ne 'Review'})
+    Check (@(Backups $fx).Count -eq 0) "${w}, held, renamed again: a backup copies nothing [$(@(Backups $fx).Count)]"
+  } }
+  }
+
+  if(Mine 14){
+  '# R-52: b.txt to c.txt, a.txt to b.txt, while one of them cannot be read'
+  function Detour-Fx($decide){
+    $fx=New-Fx 'a.txt','b.txt'; $fx.a=Join-Path $fx.src 'a.txt'; $fx.b=Join-Path $fx.src 'b.txt'; $fx.c=Join-Path $fx.src 'c.txt'
+    $fx.old=Join-Path $fx.src 'b (deleted original).txt'
+    $null=Prepare $fx
+    if($decide){ & $decide $fx }
+    $fx.oa=At (Load $fx) $fx.a; $fx.ob=At (Load $fx) $fx.b
+    Move-Item -LiteralPath $fx.b $fx.c; Move-Item -LiteralPath $fx.a $fx.b
+    $fx
+  }
+  function Scan-Holding($fx,$path){ $h=Lock $path; try{ Entries (Scan $fx) }finally{ $h.Dispose() } }
+  function Leftovers($s){ @($s|Where-Object{$_.path -like '*(deleted original*'}).Count }
+  function Copy-Is($fx,$e){ $e.target -and (Test-Path -LiteralPath (CopyOf $fx $e)) -and (Sha (CopyOf $fx $e)) -eq $e.hash }
+  function Settled($fx,$s,$w){
+    $c=At $s $fx.c; $b=At $s $fx.b
+    Check ($c -and !$c.removed -and $c.verified -and $c.target -eq $fx.ob.target -and (Copy-Is $fx $c)) "${w}: c.txt is listed verified with the original copy [$($c.category)/$($c.reason) verified=$($c.verified) $($c.target)]"
+    Check ($b -and $b.hash -eq $fx.oa.hash -and $b.verified -and (Copy-Is $fx $b)) "${w}: b.txt is what a.txt was, with its copy"
+    Check ((Leftovers $s) -eq 0 -and @($s).Count -eq 2) "${w}: no deleted original is left over [$(@($s|ForEach-Object{Split-Path $_.path -Leaf}) -join ', ')]"
+  }
+
+  $fx=Detour-Fx $null
+  $s=Scan-Holding $fx $fx.c; $r=At $s $fx.old
+  Check ($r -and $r.removed -and $r.verified -and $r.hash -eq $fx.ob.hash -and $r.target -eq $fx.ob.target -and (Copy-Is $fx $r)) "c.txt locked: b.txt's entry stays listed as a deleted original with its copy"
+  $s=Entries (Scan $fx)
+  Settled $fx $s 'c.txt locked, then unlocked'
+  Check ((At $s $fx.c).category -eq 'Documents' -and (At $s $fx.c).reason -notmatch 'duplicate') 'c.txt locked, then unlocked: c.txt is not held as a duplicate'
+  Settled $fx (Entries (Scan $fx)) 'one scan later'
+  Remove-Item -LiteralPath $fx.c; $x=At (Entries (Scan $fx)) $fx.c
+  Check ($x.removed -and $x.verified -and $x.target -eq $fx.ob.target -and (Copy-Is $fx $x)) 'c.txt deleted afterwards: still listed through its copy'
+
+  $fx=Detour-Fx $null
+  $null=Scan-Holding $fx $fx.c; $s=Scan-Holding $fx $fx.c; $r=At $s $fx.old
+  Check ($r -and $r.removed -and $r.verified -and $r.target -eq $fx.ob.target -and (Leftovers $s) -eq 1) 'c.txt locked for two scans: one deleted original, with its copy'
+  Remove-Item -LiteralPath $fx.c; $s=Entries (Scan $fx); $r=At $s $fx.old
+  Check ($r -and $r.removed -and $r.target -eq $fx.ob.target -and (Copy-Is $fx $r)) 'c.txt deleted before any scan could read it: the copy stays listed'
+
+  $fx=Detour-Fx $null
+  $copy=CopyOf $fx $fx.ob
+  $s=Scan-Holding $fx $copy
+  Check (@($s|Where-Object{$_.hash -eq $fx.ob.hash}).Count -ge 1 -and (Sha $copy) -eq $fx.ob.hash) "b.txt's copy locked: b.txt's bytes stay listed, the copy is untouched"
+  Settled $fx (Entries (Scan $fx)) "b.txt's copy locked, then free"
+  Remove-Item -LiteralPath $fx.c; $x=At (Entries (Scan $fx)) $fx.c
+  Check ($x.removed -and $x.target -eq $fx.ob.target -and (Copy-Is $fx $x)) "b.txt's copy locked, later c.txt deleted: still listed through its copy"
+
+  '# R-52: decisions and holds come through'
+  $fx=Detour-Fx { param($fx) $null=Decide $fx $fx.b }
+  $null=Scan-Holding $fx $fx.c; $c=At (Entries (Scan $fx)) $fx.c
+  Check ((Same-Decisions $c $fx.ob) -and $c.verified -and $c.target -eq $fx.ob.target) "c.txt locked, then unlocked: display name, tags, collections and category stay [$($c.alias)|$($c.tags)|$(@($c.collections) -join ',')|$($c.category)]"
+  $fx=Detour-Fx { param($fx) Change $fx $fx.b 'held' }
+  $null=Scan-Holding $fx $fx.c; $s=Entries (Scan $fx); $c=At $s $fx.c
+  Check ($c.category -eq 'Review' -and $c.reason -eq 'Manual' -and $c.manual) "held after its backup, c.txt locked, then unlocked: stays on hold [$($c.category)/$($c.reason)]"
+
+  '# R-52: an ordinary replacement makes no extra entry'
+  foreach($locked in $false,$true){
+    $fx=New-Fx 'a.txt','b.txt','other.txt'; $b=Join-Path $fx.src 'b.txt'; $null=Prepare $fx
+    Remove-Item -LiteralPath $b; Put $b 'a different file under the old name'
+    $h=if($locked){Lock (Join-Path $fx.src 'other.txt')}
+    try{ $s=Entries (Scan $fx) }finally{ if($h){$h.Dispose()} }
+    $w=if($locked){'with an unrelated file locked'}else{'nothing locked'}
+    Check ((Leftovers $s) -eq 0 -and @($s).Count -eq 3) "b.txt replaced by another file, ${w}: no extra entry [$(@($s|ForEach-Object{Split-Path $_.path -Leaf}) -join ', ')]"
+  }
+  }
+
+  if(Mine 2){
+  '# file numbers of locked files, and the sampling interval'
+  $asm=[Reflection.Assembly]::LoadFrom($exe); $flags=[Reflection.BindingFlags]'Static,Public,NonPublic'
+  $identity=$asm.GetType('Library').GetMethod('Identity',$flags,$null,[type[]]@([string]),$null)
+  $fx=New-Fx 'a.txt'; $a=Join-Path $fx.src 'a.txt'
+  $listed=(At (Entries (Scan $fx)) $a).identity
+  $free=$identity.Invoke($null,[object[]]@([string]$a))
+  $h=Lock $a; try{ $held=$identity.Invoke($null,[object[]]@([string]$a)) }finally{ $h.Dispose() }
+  Check ($free -and $free -eq $listed) 'identity by path is the identity a scan records'
+  Check ($held -eq $free) 'identity by path is read while the file is locked'
+  Check ($identity.Invoke($null,[object[]]@([string](Join-Path $fx.src 'none.txt'))) -eq '') 'identity of a missing file is empty'
+  $engine=$asm.GetType('Engine'); $request=$engine.GetNestedType('Request',[Reflection.BindingFlags]'Public,NonPublic')
+  $sample=$engine.GetMethod('Sample',$flags)
+  $wrong=@(foreach($case in @(@([int]::MinValue,5),@(-1,5),@(0,5),@(1,1),@(5,5),@(30,30),@(31,30),@([int]::MaxValue,30))){
+    $r=[Activator]::CreateInstance($request,$true); $request.GetField('sample').SetValue($r,[int]$case[0])
+    $got=$sample.Invoke($null,[object[]]@($r)); if($got -ne $case[1]){"$($case[0])->$got"} })
+  Check ($wrong.Count -eq 0) "sample: none or negative is 5 seconds, at most 30 [$($wrong -join ' ')]"
+  Check ([Activator]::CreateInstance($request,$true).sample -eq 0) 'sample: a request without the field has none'
+  }
 }catch{
   "FAIL script stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"; $script:fail++
 }finally{

@@ -643,6 +643,71 @@ $ended=$p.WaitForExit(15000); if(!$ended){ $p.Kill(); $p.WaitForExit() }
 $out=@($read.Result -split "`r?`n"|Where-Object{$_.Trim()}|ForEach-Object{$_|ConvertFrom-Json})
 Check ($ended -and $p.ExitCode -eq 2 -and (Err $out) -eq 'Cancelled. Completed copies retained.') "cancel during a video preview ends the engine [ended $ended, exit $($p.ExitCode), $(Err $out)]"
 Check (!@($out|Where-Object{$_.kind -eq 'thumbnail'})) "a cancelled video preview sends no picture"
+# Sampling interval, and what a video filed as Explicit keeps when a later scan samples less often.
+function Scan-Every($fx,$seconds){ $r=Req $fx 'scan' @{sample=$seconds}; if(Err $r){throw "scan: $(Err $r)"}; Entries $r }
+'# Sampling interval: any value is taken'
+$fx=New-Full; Copy-Item "$pictures\clip.mp4" $fx.src
+foreach($seconds in 0,-1,1,2,1000){
+  $x=At (Scan-Every $fx $seconds) 'clip.mp4'
+  Check ($x.category -eq 'Videos') "sample $seconds`: the video is scanned [$($x.category) | $($x.reason)]"
+}
+
+'# A video a scan filed as Explicit stays Explicit, however coarse the next scan is'
+# Harmless material is never filed as Explicit, so it is written into the catalog the way a scan records it.
+function File-Explicit($fx,$name){
+  foreach($old in @(Sql $fx 'SELECT payload FROM desktop_files')){
+    $x=$old|ConvertFrom-Json; if((Split-Path $x.path -Leaf) -ne $name){continue}
+    $x.category='Explicit'; $x.reason='Explicit'; $x.manual=$false; $x.verified=$false; $x.target=''
+    $new=ConvertTo-Json -InputObject $x -Depth 8 -Compress
+    $null=Sql $fx "UPDATE desktop_files SET payload='$($new.Replace("'","''"))' WHERE payload='$($old.Replace("'","''"))'"
+    $null=Sql $fx "INSERT OR IGNORE INTO desktop_private VALUES('$($x.hash)')"
+  }
+}
+function Still-Explicit($e,$names,$step){
+  foreach($name in $names){
+    $x=At $e $name
+    Check ($x -and !$x.removed -and $x.category -eq 'Explicit') "$step`: $name stays Explicit [$($x.category) | $($x.reason)]"
+  }
+}
+function Outside-Explicit($fx){ @(Get-ChildItem (Join-Path $fx.root '.bitburrow\Backup') -Recurse -File -Force -ErrorAction SilentlyContinue|Where-Object{$_.FullName -notmatch '\\Explicit\\'}) }
+function Copy-Ordinary($fx,$x){ Req $fx 'copy' @{files=@(@{path=$x.path;hash=$x.hash;placement='Videos'});destination='';restricted=$false} }
+
+$fx=New-Full; Copy-Item "$pictures\clip.mp4" $fx.src
+$null=Scan $fx; File-Explicit $fx 'clip.mp4'
+Still-Explicit (Scan-Every $fx 30) 'clip.mp4' 'sample 30'
+$e=Scan-Every $fx 30
+Still-Explicit $e 'clip.mp4' 'sample 30 again'
+$r=Copy-Ordinary $fx (At $e 'clip.mp4')
+Check ((Err $r) -eq 'Selection changed or is on hold.') "an ordinary backup refuses it [$(Err $r)]"
+Check ((Outside-Explicit $fx).Count -eq 0) 'nothing of it lands outside the Explicit folder'
+$fx.engine=Engine 'explicit-bare' 'none'
+Still-Explicit (Scan $fx) 'clip.mp4' 'without models'
+$fx.engine=$full
+Still-Explicit (Scan-Every $fx 30) 'clip.mp4' 'without models, then sample 30'
+Rename-Item (Join-Path $fx.src 'clip.mp4') 'renamed.mp4'
+Still-Explicit (Scan-Every $fx 30) 'renamed.mp4' 'renamed'
+Copy-Item (Join-Path $fx.src 'renamed.mp4') (Join-Path $fx.src 'twice.mp4')
+$e=Scan-Every $fx 30
+Still-Explicit $e 'renamed.mp4','twice.mp4' 'duplicated'
+foreach($name in 'renamed.mp4','twice.mp4'){
+  $r=Copy-Ordinary $fx (At $e $name)
+  Check ((Err $r) -eq 'Selection changed or is on hold.') "duplicated: an ordinary backup refuses $name [$(Err $r)]"
+}
+Check ((Outside-Explicit $fx).Count -eq 0) 'duplicated: nothing lands outside the Explicit folder'
+Backup-Files $fx @(At $e 'renamed.mp4') $true
+$x=At (Scan-Every $fx 30) 'renamed.mp4'
+Check ($x.verified -and $x.category -eq 'Explicit' -and $x.target -match '\\Explicit\\' -and (Outside-Explicit $fx).Count -eq 0) "its restricted backup is under Explicit, and a sample 30 scan keeps it there [$($x.target)]"
+
+'# Unmarked and approved by the user: a coarser scan keeps that'
+$fx=New-Full; Copy-Item "$pictures\clip.mp4" $fx.src
+$null=Scan $fx; File-Explicit $fx 'clip.mp4'
+$x=At (Scan-Every $fx 30) 'clip.mp4'; $e=Unmark $fx $x
+Check ((At (Scan-Every $fx 30) 'clip.mp4').category -eq 'Review') 'unmarked: on Review after a sample 30 scan'
+$null=Approve $fx (At (Scan $fx) 'clip.mp4') 'Videos'
+$x=At (Scan-Every $fx 30) 'clip.mp4'
+Check ($x.category -eq 'Videos' -and $x.manual -and !$x.withheld) "approved as Videos: stays Videos after a sample 30 scan [$($x.category) | manual=$($x.manual)]"
+$r=Copy-Ordinary $fx $x
+Check ((Err $r) -eq '') "approved: an ordinary backup takes it [$(Err $r)]"
 }
 }
 finally{ Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }

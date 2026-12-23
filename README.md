@@ -1,4 +1,4 @@
-# BitBurrow 0.7.0
+# BitBurrow 0.8.0
 
 **Windows x64**
 
