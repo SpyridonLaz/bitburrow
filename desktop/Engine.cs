@@ -26,6 +26,7 @@ static class Engine {
         public string[] exclude=new string[0], drop=new string[0];
         public Entry[] files=new Entry[0];
         public bool restricted=false,enable=false;
+        public int sample=0; // seconds between the video frames a scan checks; 0: the default
     }
     static readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=Int32.MaxValue};
     static readonly CancellationTokenSource stop=new CancellationTokenSource();
@@ -198,7 +199,8 @@ static class Engine {
     static string CopyKey(Entry f){ return CopyKey(Original(f),f.target,f.hash); }
     // The same file wherever it is now: its number on the disk and its bytes. Not the creation time that identity
     // ends with: Windows hands that of a name's last owner to the next file taking the name within 15 seconds.
-    static string Number(Entry f){ return f.identity.Substring(0,Math.Max(0,f.identity.LastIndexOf('-'))); }
+    static string Number(string identity){ return identity.Substring(0,Math.Max(0,identity.LastIndexOf('-'))); }
+    static string Number(Entry f){ return Number(f.identity); }
     static string FileKey(Entry f){ return Number(f)+"|"+f.hash; }
     // A file found under a new path. Its backup records (items rows) follow it there, so the next scan finds the
     // copy and a later file at the old path can't claim it. Collected during the scan and written together with
@@ -327,6 +329,18 @@ static class Engine {
         }
         return result;
     }
+    // The user's latest decisions on this file, under any name it had. By its number, not its identity: a file
+    // renamed to a name just freed gets that name's creation time, and must not lose its hold over that.
+    static Entry Decision(Entry f){
+        string number=Number(f);
+        if(number=="")return null;
+        // A range, so the primary key serves it: '.' is the character after '-'.
+        var row=db.Query("SELECT payload FROM desktop_decisions WHERE identity>? AND identity<? AND hash=? ORDER BY rowid DESC LIMIT 1",number+"-",number+".",f.hash).FirstOrDefault();
+        return row==null?null:json.Deserialize<Entry>(row[0]);
+    }
+    // Seconds of video per checked frame. A coarser scan can miss what an earlier one saw; those files stay
+    // Explicit all the same, by their bytes (desktop_private, IsolateMatches).
+    static int Sample(Request r){ return r.sample<=0?5:Math.Min(r.sample,30); }
     static void Scan(Request r){
         var previous=Previous();
         var all=new Dictionary<string,Entry>(cmp);
@@ -335,7 +349,7 @@ static class Engine {
         var others=Skips(r,roots);
         var rejected=new HashSet<string>(cmp);
         var excluded=new HashSet<string>(cmp); // left out by the user for good, unlike a file skipped this time
-        using(var scanner=new Scanner(stop.Token,5)){
+        using(var scanner=new Scanner(stop.Token,Sample(r))){
             scanner.Controls=control;
             foreach(string source in roots){
                 int pos=0,count=0;
@@ -355,10 +369,7 @@ static class Engine {
                         category=hidden?"Explicit":item.Status=="Review"?"Review":category,
                         verified=item.Status=="Verified",target=item.Status=="Verified"?item.Target.Substring(root.Length):""};
                     Entry prior;
-                    if(!previous.TryGetValue(f.path,out prior)||prior.hash!=f.hash||prior.identity!=f.identity){
-                        var old=f.identity==""?null:db.Query("SELECT payload FROM desktop_decisions WHERE identity=? AND hash=?",f.identity,f.hash).FirstOrDefault();
-                        prior=old==null?null:json.Deserialize<Entry>(old[0]);
-                    }
+                    if(!previous.TryGetValue(f.path,out prior)||prior.hash!=f.hash||prior.identity!=f.identity)prior=Decision(f);
                     if(prior!=null){
                         f.withheld=prior.withheld;f.alias=prior.alias;f.placement=prior.placement;f.timeline=prior.timeline;f.collections=prior.collections;f.tags=prior.tags;
                         if(prior.manual&&(!hidden||prior.category=="Review")){f.category=prior.category;f.reason=prior.reason;f.manual=true;}
@@ -450,12 +461,23 @@ static class Engine {
             all[f.path]=f;
         }
         // Moved, with another file at its old name by now (b renamed to c, then a to b).
+        HashSet<string> unread=null; // numbers of the files this scan couldn't take
         foreach(var f in previous.Values){
             Entry now;
             if(f.removed||f.identity==""||f.group!=""||!all.TryGetValue(f.path,out now)||now==f||now.removed||Number(now)==Number(f))continue;
             var moved=present[FileKey(f)].Where(x=>x.group=="").ToList();
-            if(moved.Count>0&&!(f.verified&&f.target!=""&&moved.Any(x=>TakeOver(x,f,true))))
-                moves.Add(new Move{live=moved[0],was=f.path,hash=f.hash,vacated=true});
+            bool copy=f.verified&&f.target!="";
+            if(moved.Count>0){
+                if(!copy||!moved.Any(x=>TakeOver(x,f,true)))moves.Add(new Move{live=moved[0],was=f.path,hash=f.hash,vacated=true});
+                continue;
+            }
+            if(!copy)continue;
+            // Its new name can't be read right now (locked, no access). Listed as a deleted original meanwhile,
+            // or nothing would lead to its copy; the scan that can read the file hands the copy over, below.
+            if(unread==null)unread=new HashSet<string>(rejected.Where(p=>!excluded.Contains(p)).Select(p=>Number(Library.Identity(p))).Where(n=>n!=""));
+            if(!unread.Contains(Number(f)))continue;
+            f.removed=true;f.path=Retired(f.path,all);listed.Add(CopyKey(f));
+            all[f.path]=f;
         }
         // An original listed as gone can turn up elsewhere later, after a trip outside the sources.
         foreach(var f in all.Values.Where(x=>x.removed&&x.identity!="").ToList())
@@ -471,7 +493,9 @@ static class Engine {
             foreach(var path in rejected)db.Query("INSERT OR IGNORE INTO desktop_rejected VALUES(?)",path);
             db.Query("DELETE FROM desktop_files");
             WriteMoves(all.Values);
-            foreach(var f in all.Values){
+            // Deleted originals first: one can share its number and bytes with a file that is still there, and
+            // that file's decisions must be the newest on record (see Decision).
+            foreach(var f in all.Values.OrderBy(x=>x.removed?0:1)){
                 Store(f);
                 db.Query("UPDATE registry SET visible=?,category=?,tags=? WHERE location=?",
                     f.category=="Explicit"||f.category=="Review"||f.group!=""?"0":"1",f.category,f.tags,DriveSetup.Encode(root,f.path));

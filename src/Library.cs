@@ -32,10 +32,20 @@ static class Library
     }
     [DllImport("kernel32.dll",SetLastError=true)]
     static extern bool GetFileInformationByHandle(SafeFileHandle file,out Info info);
-    internal static string Identity(FileStream file)
+    [DllImport("kernel32.dll",SetLastError=true,CharSet=CharSet.Unicode)]
+    static extern SafeFileHandle CreateFile(string name,uint access,uint share,IntPtr security,uint mode,uint flags,IntPtr template);
+    // Asks for no access to the content, so it works while another program has the file locked.
+    // Of a link, the link's own identity. Empty when Windows won't say.
+    internal static string Identity(string path)
+    {
+        using (var handle=CreateFile(path,0,7,IntPtr.Zero,3,0x00200000,IntPtr.Zero))
+            return handle.IsInvalid ? "" : Identity(handle);
+    }
+    internal static string Identity(FileStream file) { return Identity(file.SafeFileHandle); }
+    static string Identity(SafeFileHandle file)
     {
         Info i;
-        if (!GetFileInformationByHandle(file.SafeFileHandle,out i) || i.links!=1 ||
+        if (!GetFileInformationByHandle(file,out i) || i.links!=1 ||
             (i.indexLow==0 && i.indexHigh==0)) return "";
         return String.Format("{0:X8}-{1:X8}{2:X8}-{3:X8}{4:X8}",i.volume,i.indexHigh,i.indexLow,i.createdHigh,i.createdLow);
     }

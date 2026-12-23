@@ -687,11 +687,38 @@ pub fn same_or_under(path: &str, folder: &str) -> bool {
     let f = folder.trim_end_matches('\\').to_lowercase();
     !f.is_empty() && (p == f || p.starts_with(&format!("{f}\\")))
 }
-/// What closing the window does: "" asks, "quit" exits, "tray" keeps running in the tray.
-#[derive(Clone, Serialize, Deserialize, Default)]
+/// Seconds of video between two checked frames: what the Settings slider allows, and the default.
+/// The engine has the same default and upper limit (`Sample` in Engine.cs).
+pub const VIDEO_STEP: std::ops::RangeInclusive<u32> = 1..=30;
+pub const VIDEO_STEP_DEFAULT: u32 = 5;
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Prefs {
+    /// What closing the window does: "" asks, "quit" exits, "tray" keeps running in the tray.
     pub on_close: String,
+    /// A scan checks one frame of a video every this many seconds.
+    #[serde(deserialize_with = "step_or_default")]
+    pub video_step: u32,
+}
+/// A value that isn't a whole number counts as the default, so it can't take the other settings with it.
+fn step_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
+    let value = serde_json::Value::deserialize(d)?;
+    Ok(value.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(VIDEO_STEP_DEFAULT))
+}
+impl Default for Prefs {
+    fn default() -> Self {
+        Self { on_close: String::new(), video_step: VIDEO_STEP_DEFAULT }
+    }
+}
+impl Prefs {
+    /// `video_step` within the allowed range, whatever the file or a default says.
+    pub fn video_step(&self) -> u32 {
+        self.video_step.clamp(*VIDEO_STEP.start(), *VIDEO_STEP.end())
+    }
+}
+/// Frames a scan checks in a video of `seconds`, one every `step` seconds and at least one.
+pub fn frames_checked(seconds: u32, step: u32) -> u32 {
+    seconds.div_ceil(step.max(1)).max(1)
 }
 fn prefs_path() -> Option<PathBuf> {
     config().map(|c| c.with_file_name("desktop-prefs.json"))
@@ -1024,9 +1051,62 @@ mod tests {
     }
     #[test]
     fn prefs_round_trip_keeps_on_close() {
-        let p = Prefs { on_close: "tray".into() };
+        let p = Prefs { on_close: "tray".into(), ..Default::default() };
         let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(q.on_close, "tray");
+    }
+    #[test]
+    fn prefs_video_step_defaults_to_five() {
+        assert_eq!(Prefs::default().video_step, 5);
+        assert_eq!(Prefs::default().video_step(), 5);
+    }
+    #[test]
+    fn prefs_file_without_video_step_loads_as_five_and_keeps_on_close() {
+        for json in ["{}", r#"{"on_close":"quit"}"#] {
+            let p: Prefs = serde_json::from_str(json).unwrap();
+            assert_eq!(p.video_step(), 5, "{json}");
+        }
+        let p: Prefs = serde_json::from_str(r#"{"on_close":"quit"}"#).unwrap();
+        assert_eq!(p.on_close, "quit");
+    }
+    #[test]
+    fn prefs_round_trip_keeps_video_step() {
+        let p = Prefs { video_step: 12, ..Default::default() };
+        let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
+        assert_eq!(q.video_step(), 12);
+    }
+    #[test]
+    fn prefs_bad_video_step_loads_as_five_and_keeps_on_close() {
+        for bad in ["-1", "5.5", "\"5\"", "null", "4294967296", "18446744073709551616", "1e30", "true", "[]", "{}"] {
+            let json = format!(r#"{{"on_close":"tray","video_step":{bad}}}"#);
+            let p: Prefs = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{bad}: {e}"));
+            assert_eq!(p.video_step, 5, "{bad}");
+            assert_eq!(p.on_close, "tray", "{bad}");
+        }
+    }
+    #[test]
+    fn video_step_is_clamped_to_one_through_thirty() {
+        for (stored, used) in [(0, 1), (1, 1), (30, 30), (31, 30), (u32::MAX, 30)] {
+            let p = Prefs { video_step: stored, ..Default::default() };
+            assert_eq!(p.video_step(), used, "{stored}");
+        }
+    }
+    #[test]
+    fn frames_checked_rounds_up_to_the_next_frame() {
+        for (seconds, step, frames) in [(5, 5, 1), (6, 5, 2), (60, 5, 12), (60, 1, 60), (60, 30, 2), (3600, 7, 515)] {
+            assert_eq!(frames_checked(seconds, step), frames, "{seconds}s every {step}s");
+        }
+    }
+    #[test]
+    fn frames_checked_is_at_least_one() {
+        assert_eq!(frames_checked(0, 5), 1);
+        assert_eq!(frames_checked(1, 30), 1);
+    }
+    #[test]
+    fn frames_checked_survives_zero_step_and_huge_values() {
+        assert_eq!(frames_checked(10, 0), 10);
+        assert_eq!(frames_checked(u32::MAX, 1), u32::MAX);
+        assert_eq!(frames_checked(u32::MAX, u32::MAX), 1);
     }
     fn backed(verified: bool, target: &str) -> FileItem {
         FileItem { verified, target: target.into(), ..Default::default() }

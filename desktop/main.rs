@@ -27,6 +27,8 @@ struct Desktop {
     profiles: Vec<Profile>,
     idx: usize,
     collect: bool,
+    /// The Settings page is open, over the dashboard or Collect files.
+    settings: bool,
     view: View,
     filter: String,
     search: String,
@@ -70,8 +72,8 @@ struct Desktop {
     target: usize,
     /// Dialog shown on the previous frame; Enter is ignored on the frame a dialog opens.
     shown: String,
-    /// Nav target held while "Discard collection" asks (true = Collect files).
-    nav_to: Option<bool>,
+    /// Nav target held while "Discard collection" asks.
+    nav_to: Option<&'static str>,
     /// What closing the window does (ask, quit or tray), saved beside the profiles.
     prefs: Prefs,
     /// The window is hidden and BitBurrow runs from the tray icon.
@@ -163,6 +165,7 @@ impl Desktop {
         }
         v["sources"] = json!(self.profile().sources);
         v["exclude"] = json!(exclusions(&self.profiles, self.idx));
+        v["sample"] = json!(self.prefs.video_step());
         self.task = Some(engine(v, ctx.clone()));
         ctx.request_repaint()
     }
@@ -221,7 +224,15 @@ impl Desktop {
             !self.search.is_empty(),
         )
     }
+    /// Opens a page by its name in the app bar.
+    fn go(&mut self, page: &str) {
+        self.settings = page == "Settings";
+        if !self.settings {
+            self.collect = page == "Collect files"
+        }
+    }
     fn set_view(&mut self, v: View, filter: &str) {
+        self.settings = false;
         self.collect = true;
         self.builder = None;
         self.view = v;
@@ -1516,8 +1527,8 @@ impl Desktop {
             }
             "Discard collection" => {
                 self.builder = None;
-                if let Some(collect) = self.nav_to.take() {
-                    self.collect = collect
+                if let Some(page) = self.nav_to.take() {
+                    self.go(page)
                 }
             }
             "Rename location" => {
@@ -1747,6 +1758,64 @@ mod tests {
         assert_eq!(desk(&["C:\\Photos\\a.jpg"]).files_in("C:/Photos"), 0);
     }
 
+    // --- Settings page: navigation, and the sampling setting sent to the engine.
+    #[test]
+    fn go_opens_settings_over_the_page_in_use() {
+        for collect in [false, true] {
+            let mut d = Desktop { collect, ..Default::default() };
+            d.go("Settings");
+            assert!(d.settings);
+            assert_eq!(d.collect, collect);
+        }
+    }
+    #[test]
+    fn go_to_another_page_closes_settings() {
+        for (page, collect) in [("Dashboard", false), ("Collect files", true)] {
+            let mut d = Desktop { settings: true, collect: !collect, ..Default::default() };
+            d.go(page);
+            assert!(!d.settings, "{page}");
+            assert_eq!(d.collect, collect, "{page}");
+        }
+    }
+    #[test]
+    fn set_view_closes_settings() {
+        let mut d = Desktop { settings: true, ..Default::default() };
+        d.set_view(View::default(), "");
+        assert!(!d.settings);
+        assert!(d.collect);
+    }
+    #[test]
+    fn discard_collection_goes_to_the_page_that_was_clicked() {
+        for (page, settings, collect) in [("Settings", true, true), ("Dashboard", false, false), ("Collect files", false, true)] {
+            let mut d = Desktop { collect: true, builder: Some(Default::default()), nav_to: Some(page), ..Default::default() };
+            d.confirm_dialog(&eframe::egui::Context::default(), "Discard collection");
+            assert!(d.builder.is_none(), "{page}");
+            assert_eq!((d.settings, d.collect), (settings, collect), "{page}");
+            assert!(d.nav_to.is_none(), "{page}");
+        }
+    }
+    /// The `sample` field of a scan request. No engine is beside the test binary, so nothing runs.
+    fn sent_sample(video_step: Option<u32>) -> serde_json::Value {
+        let mut d = Desktop { profiles: vec![Profile::default()], ..Default::default() };
+        if let Some(step) = video_step {
+            d.prefs.video_step = step;
+        }
+        d.launch(&eframe::egui::Context::default(), serde_json::json!({"cmd":"scan"}));
+        d.task.expect("nothing was sent").request["sample"].clone()
+    }
+    #[test]
+    fn launch_sends_five_seconds_by_default() {
+        assert_eq!(sent_sample(None), 5);
+    }
+    #[test]
+    fn launch_sends_the_chosen_video_step() {
+        assert_eq!(sent_sample(Some(12)), 12);
+    }
+    #[test]
+    fn launch_sends_an_out_of_range_video_step_clamped() {
+        assert_eq!(sent_sample(Some(0)), 1);
+        assert_eq!(sent_sample(Some(600)), 30);
+    }
     mod tour {
         use crate::screens::help::Tour;
         const NI: f64 = f64::NEG_INFINITY;

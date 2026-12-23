@@ -31,6 +31,8 @@ pub fn run() {
         ("dashboard", 1210, 830),
         ("collect", 991, 796),
         ("builder", 1210, 830),
+        ("settings", 1210, 830),
+        ("settings-min", 940, 680),
         ("help-1", 1210, 830),
         ("help-2", 1210, 830),
         ("help-3", 1210, 830),
@@ -45,6 +47,10 @@ pub fn run() {
             app.tour.playing = false;
             app.tour.opened = true;
             app.tour.show(n, 0.);
+        }
+        app.settings = name.starts_with("settings");
+        if app.settings {
+            app.builder = None;
         }
         app.collect = name != "dashboard" && help.is_none();
         if name == "builder" {

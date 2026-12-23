@@ -179,6 +179,13 @@ fn ghost(ui: &Ui, x: f32, name: &str, on: bool, icon: u8) -> (bool, f32) {
         for (dx, dy) in [(0., 0.), (8., 0.), (0., 8.), (8., 8.)] {
             p.rect_stroke(rect(o.x + dx, o.y + dy, 6., 6.), 1, s, StrokeKind::Inside);
         }
+    } else if icon == 2 {
+        // Settings: two sliders.
+        for (dy, knob) in [(3.5, 9.5), (10.5, 4.5)] {
+            p.line_segment([o + vec2(0., dy), o + vec2(knob - 2.5, dy)], s);
+            p.line_segment([o + vec2(knob + 2.5, dy), o + vec2(14., dy)], s);
+            p.circle_stroke(o + vec2(knob, dy), 2.5, s);
+        }
     } else {
         p.add(Shape::closed_line(
             vec![
@@ -357,25 +364,27 @@ impl Desktop {
             }
             let mut x = 124.;
             for (name, on, icon) in [
-                ("Dashboard", !self.collect, 0),
-                ("Collect files", self.collect, 1),
+                ("Dashboard", !self.settings && !self.collect, 0),
+                ("Collect files", !self.settings && self.collect, 1),
+                ("Settings", self.settings, 2),
             ] {
                 let (clicked, width) = ghost(ui, x, name, on, icon);
                 x += width + 4.;
                 if clicked {
-                    let collect = name == "Collect files";
                     if self.builder.as_ref().is_some_and(|b| !b.selected.is_empty()) {
                         // Ticked files would be lost: ask first, then go where the user clicked.
-                        self.nav_to = Some(collect);
+                        self.nav_to = Some(name);
                         self.dialog = "Discard collection".into();
                     } else {
                         self.builder = None;
-                        self.collect = collect;
+                        self.go(name);
                     }
                 }
             }
             if self.builder.is_some() {
                 self.builder_ui(ui, w, h)
+            } else if self.settings {
+                self.settings_page(ui, w, h)
             } else if self.collect {
                 self.workspace(ui, w, h)
             } else {
@@ -443,7 +452,7 @@ impl Desktop {
                     }
                 }
                 if any {
-                    self.collect = true;
+                    self.go("Collect files");
                     self.store();
                     self.scan(&ctx)
                 }
@@ -558,6 +567,58 @@ impl Desktop {
             FontId::proportional(11.),
             MUTED,
         );
+    }
+    fn settings_page(&mut self, ui: &mut Ui, w: f32, h: f32) {
+        let x = 20.;
+        let width = (w - x * 2.).min(760.);
+        label(ui, x, 80., "Settings", 29., INK);
+        label(ui, x, 110., "They apply to every backup location.", 14., MUTED);
+        let mut page = sub(ui, rect(x, 138., width, h - 138. - 24.), "settings");
+        // The card is as tall as its text, which wraps differently at every width.
+        Frame::new().fill(WHITE).stroke(Stroke::new(1., LINE)).inner_margin(20.).show(&mut page, |ui| self.video_setting(ui));
+    }
+    fn video_setting(&mut self, ui: &mut Ui) {
+        let note = |ui: &mut Ui, s: String| ui.label(RichText::new(s).size(13.).color(MUTED));
+        ui.set_width(ui.available_width());
+        ui.label(RichText::new("Video check speed").font(bold(19.)));
+        note(ui, "A scan checks single frames of each video for explicit content and motorcycles.".into());
+        ui.add_space(12.);
+        let mut step = self.prefs.video_step();
+        let every = if step == 1 { "One frame every second".into() } else { format!("One frame every {step} seconds") };
+        ui.label(RichText::new(every).font(bold(16.)).color(TEAL));
+        ui.spacing_mut().slider_width = ui.available_width();
+        let slider = ui
+            .scope(|ui| {
+                // The app's widgets are white with a hairline; a slider needs a visible rail.
+                let v = ui.visuals_mut();
+                v.widgets.inactive.bg_fill = Color32::from_rgb(200, 214, 223);
+                v.widgets.inactive.fg_stroke = Stroke::new(1.5, TEAL);
+                v.selection.bg_fill = TEAL;
+                v.slider_trailing_fill = true;
+                ui.add(Slider::new(&mut step, VIDEO_STEP).show_value(false))
+            })
+            .inner;
+        ui.horizontal(|ui| {
+            ui.label(RichText::new("Slower, more thorough").size(12.).color(MUTED));
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                ui.label(RichText::new("Faster, can miss more").size(12.).color(MUTED))
+            });
+        });
+        ui.add_space(8.);
+        note(
+            ui,
+            format!(
+                "That is {} frames for a 10-minute video. Explicit scenes shorter than the gap can be missed. \
+                 The default is {VIDEO_STEP_DEFAULT} seconds.",
+                frames_checked(600, step)
+            ),
+        );
+        note(ui, "Changes apply from the next scan. Videos already backed up aren't checked again.".into());
+        self.prefs.video_step = step;
+        // Saved once a drag ends, and at once for a click or an arrow key.
+        if slider.drag_stopped() || slider.changed() && !slider.dragged() {
+            store_prefs(&self.prefs)
+        }
     }
     fn choose_profile(&mut self, ui: &mut Ui, r: Rect) {
         let mut menu = sub(ui, r, "profile");

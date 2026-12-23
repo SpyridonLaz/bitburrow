@@ -31,6 +31,7 @@ Never re-propose a rejected or superseded idea without new information.
 | 2026-12-22 | A backup continues past files that fail and reports them; it stops only for a full or disconnected drive, Cancel, or a selection that no longer matches the catalog. Cleanup still stops at the first failure and refuses to run with a source missing | User request ("Fix safety first") |
 | 2026-12-22 | Held files still get no preview. So does a "Backup only" entry that was unmarked as Explicit, or on hold when its original went, until the user approves a category (`withheld`). In doubt about an older version, it asks again. For a video preview the original is checked by size, identity and date, and a backup copy by size, not by hash: hashing a long video for one frame would keep the app busy | `docs/refactor-plan.md` §6; user report that previews don't work |
 | (spec) | Physical organization / migration of real archives stays locked | `../CLAUDE.md`: no destructive migration authorized |
+| 2026-12-23 | How often a scan checks a video is a user setting (1 to 30 seconds per frame, default 5), for all burrows. Files flagged at a finer setting stay Explicit at a coarser one, by hash (`desktop_private`) | User request |
 
 ## Superseded
 | Was | Replaced by |
