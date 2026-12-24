@@ -144,13 +144,26 @@ const RUNS: &[&str] = &[
 pub fn runs(path: &Path) -> bool {
     RUNS.contains(&path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase().as_str())
 }
+/// Marks a file as read-only, so that most programs can't save into it. Returns whether it is.
+pub fn protect(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    let mut permissions = meta.permissions();
+    if permissions.readonly() {
+        return true;
+    }
+    permissions.set_readonly(true);
+    std::fs::set_permissions(path, permissions).is_ok()
+}
 /// What opening `path` for an entry whose original is `source` does: whether to start its program
 /// (otherwise it is only selected in Explorer), and what to tell the user.
-pub fn opening(path: &Path, source: &str) -> (bool, &'static str) {
+/// `protected`: it is a backup copy that is read-only.
+pub fn opening(path: &Path, source: &str, protected: bool) -> (bool, &'static str) {
     if runs(path) {
         (false, "Programs and scripts aren't started from here. The file is selected in Explorer.")
     } else if path == Path::new(source) {
         (true, "")
+    } else if protected {
+        (true, "This is the backup copy, opened as read-only. To change it, save it under a new name in another folder.")
     } else {
         (true, "This is the backup copy. Don't save changes in it: a changed copy can't be restored.")
     }
@@ -1590,12 +1603,19 @@ mod tests {
     }
     #[test]
     fn opening_starts_an_original_without_a_note() {
-        assert_eq!(opening(Path::new("C:\\a\\photo.jpg"), "C:\\a\\photo.jpg"), (true, ""));
+        for protected in [false, true] {
+            assert_eq!(opening(Path::new("C:\\a\\photo.jpg"), "C:\\a\\photo.jpg", protected), (true, ""));
+        }
     }
     #[test]
-    fn opening_a_backup_copy_warns_not_to_save_in_it() {
-        let (start, note) = opening(Path::new("E:\\.bitburrow\\Backup\\photo.jpg"), "C:\\a\\photo.jpg");
-        assert!(start && note.contains("backup copy") && note.contains("can't be restored"), "{note}");
+    fn opening_a_read_only_backup_copy_says_to_save_elsewhere() {
+        let (start, note) = opening(Path::new("E:\\.bitburrow\\Backup\\photo.jpg"), "C:\\a\\photo.jpg", true);
+        assert!(start && note.contains("backup copy") && note.contains("read-only") && note.contains("new name in another folder"), "{note}");
+    }
+    #[test]
+    fn opening_a_backup_copy_that_is_not_read_only_warns_not_to_save_in_it() {
+        let (start, note) = opening(Path::new("E:\\.bitburrow\\Backup\\photo.jpg"), "C:\\a\\photo.jpg", false);
+        assert!(start && note.contains("Don't save") && note.contains("can't be restored") && !note.contains("read-only"), "{note}");
     }
     #[test]
     fn opening_never_starts_a_program_or_script_original_or_copy() {
@@ -1604,9 +1624,41 @@ mod tests {
             ("C:\\a\\Run.Ps1", "C:\\a\\Run.Ps1"),
             ("E:\\.bitburrow\\Backup\\Tool.ExE", "C:\\a\\tool.exe"), // the copy of a removed program
         ] {
-            let (start, note) = opening(Path::new(path), source);
-            assert!(!start && note.starts_with("Programs and scripts"), "{path}: {note}");
+            for protected in [false, true] {
+                let (start, note) = opening(Path::new(path), source, protected);
+                assert!(!start && note.starts_with("Programs and scripts"), "{path} {protected}: {note}");
+            }
         }
+    }
+    #[test]
+    fn protect_makes_a_file_read_only_and_leaves_its_bytes_and_date() {
+        let tmp = Scratch::new();
+        let path = PathBuf::from(tmp.file("a.txt"));
+        let date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(981_173_106);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(date).unwrap();
+        assert!(protect(&path));
+        assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
+        assert!(std::fs::write(&path, b"changed").is_err());
+        assert!(std::fs::File::options().append(true).open(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"test");
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), date);
+        assert!(protect(&path), "already read-only");
+        assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
+    }
+    #[test]
+    fn protect_is_false_for_a_missing_file_and_creates_nothing() {
+        let tmp = Scratch::new();
+        let path = tmp.0.join("gone.txt");
+        assert!(!protect(&path));
+        assert!(!path.exists());
+    }
+    #[test]
+    fn scratch_removes_a_folder_that_holds_read_only_files() {
+        let tmp = Scratch::new();
+        let dir = tmp.0.clone();
+        assert!(protect(Path::new(&tmp.file("deep\\er\\a.txt"))));
+        drop(tmp);
+        assert!(!dir.exists());
     }
     #[test]
     fn double_click_time_is_in_seconds_within_what_windows_allows() {

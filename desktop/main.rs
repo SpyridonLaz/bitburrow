@@ -829,29 +829,31 @@ impl Desktop {
     fn say(&mut self, text: &str) {
         self.notice = (!text.is_empty()).then(|| (text.into(), Instant::now()))
     }
-    /// The file on disk behind an entry, or None after saying why.
-    fn locate(&mut self, id: usize) -> Option<std::path::PathBuf> {
+    /// The file on disk behind an entry and whether it is a protected backup copy, or None after saying why.
+    /// A backup copy is made read-only before anything else gets to it: a changed one can't be restored.
+    fn locate(&mut self, id: usize) -> Option<(std::path::PathBuf, bool)> {
         let f = self.files.get(id)?;
         if f.private() && !self.reveal {
             self.say("Switch on Explicit previews with the eye in File details first, then try again.");
             return None;
         }
-        let path = f.location(&self.profile().root);
-        if path.is_none() {
-            self.say("Neither the original nor a backup copy can be found. Is the drive connected?")
-        }
-        path
+        let Some(path) = f.location(&self.profile().root) else {
+            self.say("Neither the original nor a backup copy can be found. Is the drive connected?");
+            return None;
+        };
+        let protected = path != std::path::Path::new(&f.path) && protect(&path);
+        Some((path, protected))
     }
     /// Double-click or Open File: the original, or the backup copy when the original is gone.
     /// Works during a scan or backup too: it changes nothing in the catalog.
     fn open_file(&mut self, id: usize) {
-        let Some(path) = self.locate(id) else { return };
-        let (start, note) = opening(&path, &self.files[id].path);
+        let Some((path, protected)) = self.locate(id) else { return };
+        let (start, note) = opening(&path, &self.files[id].path, protected);
         let done = if start { open_with_windows(&path) } else { show_in_explorer(&path) };
         self.say(if done { note } else { "Windows couldn't open this file." })
     }
     fn show_file(&mut self, id: usize) {
-        if let Some(path) = self.locate(id)
+        if let Some((path, _)) = self.locate(id)
             && !show_in_explorer(&path)
         {
             self.say("Explorer couldn't be opened.")
@@ -2771,7 +2773,7 @@ mod tests {
         d.files = vec![found(&path, "a", "Explicit")];
         assert_eq!(d.locate(0), None);
         d.reveal = true;
-        assert_eq!(d.locate(0), Some(path.into()));
+        assert_eq!(d.locate(0), Some((path.into(), false)));
     }
     #[test]
     fn locate_finds_the_backup_copy_inside_the_current_burrow() {
@@ -2782,8 +2784,77 @@ mod tests {
         let mut file = found("C:\\bitburrow-test-no-such-root\\a.txt", "a", "Documents");
         (file.target, file.verified, file.removed) = (".bitburrow\\Backup\\a.txt".into(), true, true);
         d.files = vec![file];
-        assert_eq!(d.locate(0), Some(copy.into()));
+        assert_eq!(d.locate(0), Some((copy.into(), true)));
     }
+    fn read_only(path: &str) -> bool {
+        std::fs::metadata(path).unwrap().permissions().readonly()
+    }
+    /// A listed file with its original and its backup copy in `tmp`, which is also the burrow.
+    fn with_copy(tmp: &Scratch, category: &str) -> (Desktop, String, String) {
+        let original = tmp.file("source\\a.txt");
+        let copy = tmp.file(".bitburrow\\Backup\\a.txt");
+        let mut d = auto_desk();
+        d.profiles[0].root = tmp.0.to_string_lossy().into_owned();
+        let mut file = found(&original, "a", category);
+        (file.target, file.verified) = (".bitburrow\\Backup\\a.txt".into(), true);
+        d.files = vec![file];
+        (d, original, copy)
+    }
+    #[test]
+    fn locate_never_makes_an_original_read_only() {
+        let tmp = Scratch::new();
+        let (mut d, original, copy) = with_copy(&tmp, "Documents");
+        assert_eq!(d.locate(0), Some((original.clone().into(), false)));
+        assert!(!read_only(&original) && !read_only(&copy));
+    }
+    #[test]
+    fn locate_makes_the_backup_copy_read_only_each_time_without_changing_it() {
+        for removed in [false, true] {
+            let tmp = Scratch::new();
+            let (mut d, original, copy) = with_copy(&tmp, "Documents");
+            d.files[0].removed = removed;
+            if !removed {
+                std::fs::remove_file(&original).unwrap();
+            }
+            let date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(981_173_106);
+            std::fs::File::options().write(true).open(&copy).unwrap().set_modified(date).unwrap();
+            for _ in 0..2 {
+                assert_eq!(d.locate(0), Some((copy.clone().into(), true)), "removed {removed}");
+                assert!(read_only(&copy));
+            }
+            assert!(std::fs::write(&copy, b"changed").is_err());
+            assert_eq!(std::fs::read(&copy).unwrap(), b"test");
+            assert_eq!(std::fs::metadata(&copy).unwrap().modified().unwrap(), date);
+            // A removed file's old path may hold another file by now: it stays as it is.
+            assert!(!removed || !read_only(&original));
+        }
+    }
+    #[test]
+    fn a_refused_explicit_file_keeps_its_backup_copy_as_it_was() {
+        let tmp = Scratch::new();
+        let (mut d, original, copy) = with_copy(&tmp, "Explicit");
+        std::fs::remove_file(original).unwrap();
+        assert_eq!(d.locate(0), None);
+        d.open_file(0); // refused: nothing opens
+        d.show_file(0);
+        assert!(!read_only(&copy));
+        d.reveal = true;
+        assert_eq!(d.locate(0), Some((copy.clone().into(), true)));
+        assert!(read_only(&copy));
+    }
+    #[test]
+    fn copy_path_changes_no_read_only_setting() {
+        let tmp = Scratch::new();
+        let (mut d, original, copy) = with_copy(&tmp, "Documents");
+        d.selected = [0].into();
+        assert_eq!(d.selected_paths(), original);
+        std::fs::remove_file(&original).unwrap();
+        assert_eq!(d.selected_paths(), copy);
+        d.files[0].removed = true;
+        assert_eq!(d.selected_paths(), copy);
+        assert!(!read_only(&copy));
+    }
+
     #[test]
     fn selected_paths_puts_each_selected_file_on_its_own_line() {
         let mut d = auto_desk();
