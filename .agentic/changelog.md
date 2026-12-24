@@ -2,6 +2,9 @@
 
 Newest first. One line per change.
 
+## 2026-12-24 (branch release-only-from-main)
+- The release build refuses a tag whose commit is not on `main`
+
 ## 2026-12-24 (0.9.0, branch faster-video-checks)
 - Video checks are about 10 times faster: a clean 10-minute 720p video takes about 9 seconds instead of about 95. Coarse-to-fine search (`src/FrameSearch.cs`), a frame reader that stays open (`src/VideoFrames.cs`), and scores remembered by hash (`desktop_checked`), so an unchanged video is not checked again
 - Settings → **Video check speed** is now Quick / Balanced / Thorough (`video_check`; an old `video_step` of 1–4 becomes Thorough, anything else Balanced); sent to the engine as `check`
