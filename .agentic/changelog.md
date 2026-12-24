@@ -2,6 +2,12 @@
 
 Newest first. One line per change.
 
+## 2026-12-24 (branch open-backup-copies, not released)
+- Double-click opens the backup copy when the original is gone, instead of refusing
+- Right-click a file: **Open File**, **Show file in Explorer**, **Copy path**
+- Double-click follows the speed set in Windows (it was fixed at 0.3 seconds)
+- Why a file doesn't open, and the warning not to save into a backup copy, show as a message over the page, also during a scan
+
 ## 2026-12-24 (branch release-only-from-main)
 - The release build refuses a tag whose commit is not on `main`
 

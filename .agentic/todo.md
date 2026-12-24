@@ -4,6 +4,7 @@
 - [ ] Install BitBurrow 0.6.0 through Forge and confirm it starts
 
 ## Next
+- [ ] Decide: open backup copies as read-only, so a program can't save into them (R-66)? Also open: copies lose the "downloaded from the internet" mark (V-9), and the double-click speed is read only at start (S-32)
 - [ ] Rare cases left open in the backup safety change: R-52 to R-55 in `risks.md` (R-55 has a tested fix there)
 - [ ] Walk **Delete source files…** on disposable data only: corrupt copy, changed original, missing copy, held file, unscanned file, cancel mid-run
 - [ ] Decide: a blurred, opt-in preview for held files? A higher limit than 20% for "possible explicit" (a plain black photo is filed as Explicit)?
