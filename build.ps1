@@ -2,7 +2,7 @@ param([switch]$Tests, [string]$OutputFile='bitburrow.exe', [switch]$Legacy, [swi
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $framework = "$env:windir\Microsoft.NET\Framework64\v4.0.30319"
-$references = @('System','System.Core','System.Xml','System.Runtime','System.Runtime.WindowsRuntime','System.Drawing','System.Windows.Forms','System.IO.Compression','System.Xml.Linq','WPF\PresentationFramework','WPF\PresentationCore','WPF\WindowsBase','System.Xaml') | ForEach-Object { "/r:$framework\$_.dll" }
+$references = @('System','System.Core','System.Xml','System.Runtime','System.Runtime.InteropServices.WindowsRuntime','System.Runtime.WindowsRuntime','System.Drawing','System.Windows.Forms','System.IO.Compression','System.Xml.Linq','WPF\PresentationFramework','WPF\PresentationCore','WPF\WindowsBase','System.Xaml') | ForEach-Object { "/r:$framework\$_.dll" }
 $winmd = 'Foundation','Storage','Graphics','Media','AI','Globalization','Data','System','UI','Devices','Security','ApplicationModel' | ForEach-Object { "$env:windir\System32\WinMetadata\Windows.$_.winmd" }
 if ($winmd | Where-Object { !(Test-Path -LiteralPath $_) }) {
     # Windows Server runners may only carry the SDK's combined metadata.

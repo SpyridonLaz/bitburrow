@@ -26,7 +26,8 @@ BitBurrow.Engine.exe (C#, .NET Framework 4, desktop/Engine.cs + src/*.cs)
 
 ## Classification (where the rules live)
 - Extension categories: `src/Scanner.cs:20-22`, `:87-96`. Review reasons (ID/contract regex incl. Greek, multi-frame, scan problem, possible explicit): `Scanner.cs:62-65`, `:154-169`.
-- Model thresholds (`Scanner.cs:160-162`): Explicit ≥ 0.90; 0.20–0.90 → review "Possible explicit"; Motorcycles ≥ 0.55, checked only when the explicit score is < 0.20.
+- Videos: `src/FrameSearch.cs` picks the frames (levels, order, closing in on suspicious ones; raise `Rules` when models or thresholds change), `src/VideoFrames.cs` reads them.
+- Model thresholds (`Scanner.cs`, `Observation.Apply`): Explicit ≥ 0.90; 0.20–0.90 → review "Possible explicit"; Motorcycles ≥ 0.55, checked only when the explicit score is < 0.20.
 - Models: `src/Models.cs` (URLs :41-42, SHA-256 pins :14-15, Windows.AI.MachineLearning on CPU). `scripts/launcher-build.ps1` parses those lines by regex — keep their shape.
 - Backup layout: `src/Backup.cs:121-124` (`Backup\<source>\<category>`, or `Backup\<category>` when the source is the destination), conflict numbering `:401-421`, verified copy via `.part` + re-hash `:423-451`.
 

@@ -74,12 +74,17 @@ try{
   # --- probe counts new files; rejected files count as known
   $d=Fresh 'd5'; $s=Fresh 's5'; Set-Content (Join-Path $s 'ok.txt') 'ok'
   $locked=Join-Path $s 'locked.txt'; Set-Content $locked 'x'
+  # A file changed or made in the last 30 s waits, so these are dated back.
+  function Age($path){ $then=(Get-Date).ToUniversalTime().AddHours(-1); [IO.File]::SetLastWriteTimeUtc($path,$then); [IO.File]::SetCreationTimeUtc($path,$then) }
+  Age $locked
   $fs=[IO.File]::Open($locked,'Open','ReadWrite','None')
   try{ $out=Scan $d @($s) } finally { $fs.Dispose() }
   Check ((($out -join "`n") -match '"errors":1')) 'scan reports the locked file as an error (errors:1)'
   Check ((($(Probe $d @($s)) -join "`n") -match '"found":0')) 'probe counts a rejected file as known (found 0)'
   Set-Content (Join-Path $s 'new.txt') 'n'
-  Check ((($(Probe $d @($s)) -join "`n") -match '"found":1')) 'probe counts one new file'
+  Check ((($(Probe $d @($s)) -join "`n") -match '"found":0')) 'probe leaves a file that was just written for later'
+  Age (Join-Path $s 'new.txt')
+  Check ((($(Probe $d @($s)) -join "`n") -match '"found":1,"fresh":1,"changed":0,"gone":0,"print":"[0-9A-F]{64}"')) 'probe counts one new file'
 
   # --- retire a real burrow, no unknown file
   $d=Fresh 'd6'; $s=Fresh 's6'; Set-Content (Join-Path $s 'a.txt') 'a'

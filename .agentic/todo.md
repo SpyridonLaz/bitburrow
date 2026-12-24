@@ -4,7 +4,6 @@
 - [ ] Install BitBurrow 0.6.0 through Forge and confirm it starts
 
 ## Next
-- [ ] Release 0.8.0 (tag `v0.8.0`) after the settings and scan-hold PR is merged
 - [ ] Rare cases left open in the backup safety change: R-52 to R-55 in `risks.md` (R-55 has a tested fix there)
 - [ ] Walk **Delete source files…** on disposable data only: corrupt copy, changed original, missing copy, held file, unscanned file, cancel mid-run
 - [ ] Decide: a blurred, opt-in preview for held files? A higher limit than 20% for "possible explicit" (a plain black photo is filed as Explicit)?
@@ -15,5 +14,6 @@
 - [ ] Walk the Refactor 1 acceptance checklist (`../docs/refactor-plan.md` §9) on disposable data
 - [ ] Re-run `.\build.ps1 -Tests` against the egui-era engine and refresh `../docs/TEST-RESULTS.txt` (last run is from 0.27)
 - [ ] Extract UI tokens from `desktop/render.rs` into `design-system.md` (`/ui-system`)
-- [ ] Notification delivery still needs manual verification on a real profile (`../docs/RELEASE.md`)
+- [ ] Check the new frame reader on real phone and camera videos (HEVC, 10-bit, HDR, MKV): only generated H.264, WMV and AVI clips were tried. HEVC needs Windows' HEVC codec, which this PC lacks; without it those videos wait in Review, as before
+- [ ] A notification button pressed within a fraction of a second after it appears can be lost (seen only with scripted presses)
 - [ ] `src/AssemblyInfo.cs` still says 0.27.0 (only legacy and test builds use it; the engine build stamps the Cargo version)

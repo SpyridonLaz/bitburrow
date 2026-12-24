@@ -1,4 +1,4 @@
-# BitBurrow 0.8.0
+# BitBurrow 0.9.0
 
 **Windows x64**
 
@@ -110,7 +110,7 @@ The explicit classifier uses a broad NSFW score:
 | NSFW 0.20 to < 0.90 | Requires review |
 | Motorcycle ≥ 0.55 | Routes matching media to Motorcycles |
 
-Other review reasons can hold any match. These thresholds are initial choices. False positives and missed content are possible. Video sampling checks a frame near the middle of each interval and can miss brief scenes. Multi-frame images go to review after the first frame. Group tags use two or more detected faces. Selfie tags use a large face as an approximation and can also label close portraits. No face identity database is created.
+Other review reasons can hold any match. These thresholds are initial choices. False positives and missed content are possible. Video checks look at a limited number of frames (Settings → Video check speed) and can miss brief scenes. Multi-frame images go to review after the first frame. Group tags use two or more detected faces. Selfie tags use a large face as an approximation and can also label close portraits. No face identity database is created.
 
 ID and contract screening uses filename and text cues, English and Greek where Windows OCR languages are installed. It checks still images, up to three PDF pages, DOCX body text and the first 512,000 characters of common text files. Some other document types go straight to review. A match is a suggestion. Text in videos is outside this check.
 

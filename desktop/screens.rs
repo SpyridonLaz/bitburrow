@@ -390,6 +390,9 @@ impl Desktop {
             } else {
                 self.dashboard(ui, w, h)
             }
+            if self.builder.is_none() && (self.settings || !self.collect) {
+                self.changes_strip(ui, rect(20., h - 24. - 52., w - 40., 40.));
+            }
             self.statusbar(ui, w, h);
             self.undo_toast(ui, w, h);
         });
@@ -466,6 +469,36 @@ impl Desktop {
         self.apply_action(&ctx);
         self.dialog(&ctx);
         self.help_modal(&ctx);
+    }
+    /// What automatic scans found, with a way to each part of it. Returns whether there is anything to show.
+    fn changes_strip(&mut self, ui: &mut Ui, r: Rect) -> bool {
+        let tally = self.changes.tally(&self.files);
+        if tally == Tally::default() {
+            return false;
+        }
+        ui.painter().rect(r, 6, Color32::from_rgb(225, 243, 240), Stroke::new(1., TEAL), StrokeKind::Inside);
+        let mut x = r.right() - 8.;
+        let mut place = |width: f32| {
+            x -= width + 6.;
+            rect(x + 6., r.top() + 6., width, 28.)
+        };
+        if button(ui, place(28.), "×", false) {
+            self.changes.clear()
+        }
+        if tally.ready > 0 && button(ui, place(84.), "Back up", true) {
+            self.backup_changes = true
+        }
+        for (count, name, view, filter) in [
+            (tally.explicit, "Explicit", View::Explicit, "Explicit"),
+            (tally.review, "Review", View::Folders, "Review"),
+            (tally.ready, "Ready", View::Folders, "General"),
+        ] {
+            if count > 0 && button(ui, place(104.), &format!("{name} ({})", num(count)), false) {
+                self.set_view(view, filter)
+            }
+        }
+        text_clip(ui, rect(r.left() + 16., r.top(), x - r.left() - 24., 40.), &tally.text(), 13., INK);
+        true
     }
     fn undo_toast(&mut self, ui: &mut Ui, w: f32, h: f32) {
         let ctx = ui.ctx().clone();
@@ -583,42 +616,23 @@ impl Desktop {
         ui.label(RichText::new("Video check speed").font(bold(19.)));
         note(ui, "A scan checks single frames of each video for explicit content and motorcycles.".into());
         ui.add_space(12.);
-        let mut step = self.prefs.video_step();
-        let every = if step == 1 { "One frame every second".into() } else { format!("One frame every {step} seconds") };
-        ui.label(RichText::new(every).font(bold(16.)).color(TEAL));
-        ui.spacing_mut().slider_width = ui.available_width();
-        let slider = ui
-            .scope(|ui| {
-                // The app's widgets are white with a hairline; a slider needs a visible rail.
-                let v = ui.visuals_mut();
-                v.widgets.inactive.bg_fill = Color32::from_rgb(200, 214, 223);
-                v.widgets.inactive.fg_stroke = Stroke::new(1.5, TEAL);
-                v.selection.bg_fill = TEAL;
-                v.slider_trailing_fill = true;
-                ui.add(Slider::new(&mut step, VIDEO_STEP).show_value(false))
-            })
-            .inner;
-        ui.horizontal(|ui| {
-            ui.label(RichText::new("Slower, more thorough").size(12.).color(MUTED));
-            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                ui.label(RichText::new("Faster, can miss more").size(12.).color(MUTED))
+        for (check, name, what) in [
+            (VideoCheck::Quick, "Quick", "For a first look at a large collection. Short explicit scenes are the most likely to be missed."),
+            (VideoCheck::Balanced, "Balanced", "The default. Short explicit scenes in long videos can be missed."),
+            (VideoCheck::Thorough, "Thorough", "One frame for every 5 seconds, so long videos take much longer. Only scenes shorter than that can be missed."),
+        ] {
+            let on = self.prefs.video_check == check;
+            if ui.radio(on, RichText::new(name).font(bold(15.)).color(if on { TEAL } else { INK })).clicked() && !on {
+                self.prefs.video_check = check;
+                store_prefs(&self.prefs)
+            }
+            Frame::new().inner_margin(Margin { left: 24, ..Default::default() }).show(ui, |ui| {
+                note(ui, format!("{} frames for a clean 10-minute video. {what}", frames_checked(600, check)))
             });
-        });
-        ui.add_space(8.);
-        note(
-            ui,
-            format!(
-                "That is {} frames for a 10-minute video. Explicit scenes shorter than the gap can be missed. \
-                 The default is {VIDEO_STEP_DEFAULT} seconds.",
-                frames_checked(600, step)
-            ),
-        );
-        note(ui, "Changes apply from the next scan. Videos already backed up aren't checked again.".into());
-        self.prefs.video_step = step;
-        // Saved once a drag ends, and at once for a click or an arrow key.
-        if slider.drag_stopped() || slider.changed() && !slider.dragged() {
-            store_prefs(&self.prefs)
+            ui.add_space(8.);
         }
+        note(ui, "A scan looks closer wherever a frame seems suspicious.".into());
+        note(ui, "Changes apply from your next scan. Videos that were checked at least as thoroughly, or are already backed up, aren't checked again.".into());
     }
     fn choose_profile(&mut self, ui: &mut Ui, r: Rect) {
         let mut menu = sub(ui, r, "profile");
@@ -1164,6 +1178,9 @@ impl Desktop {
             }
             top += 48.;
         }
+        if self.changes_strip(ui, rect(20., top, w - 40., 40.)) {
+            top += 48.;
+        }
         if self.review_banner {
             let r = rect(20., top, w - 40., 40.);
             ui.painter().rect(
@@ -1177,7 +1194,7 @@ impl Desktop {
                 ui,
                 36.,
                 top + 20.,
-                "New files arrived in a watched source. They wait in Review until you sort them.",
+                "Some files wait in Review until you sort them.",
                 13.,
                 Color32::from_rgb(122, 78, 6),
             );
@@ -1644,6 +1661,7 @@ impl Desktop {
         );
         area.spacing_mut().item_spacing.y = 0.;
         let mut toggle = None;
+        let mut open = None;
         ScrollArea::vertical()
             .id_salt(("tree", &self.filter))
             .show_rows(&mut area, 39., self.rows.len(), |ui, range| {
@@ -1752,6 +1770,9 @@ impl Desktop {
                         if selected { BLUE } else { INK },
                     );
                     line(ui, rr.left(), rr.bottom() - 1., rr.width());
+                    if resp.double_clicked() && !ui.input(|s| s.modifiers.ctrl || s.modifiers.shift) {
+                        open = row.file
+                    }
                     if resp.clicked() || resp.secondary_clicked() {
                         if let Some(id) = row.file {
                             if !(resp.secondary_clicked() && self.selected.contains(&id)) {
@@ -1958,6 +1979,9 @@ impl Desktop {
                     });
                 }
             });
+        if let Some(id) = open {
+            self.open_file(id)
+        }
         if let Some((key, open)) = toggle {
             self.fold.insert(key, open);
             self.refresh_rows();
