@@ -168,6 +168,10 @@ sealed class Backup : IDisposable
 
     internal Action<int,int> Progress;
     internal Action<Item> FolderFound;
+    /// Given the files to process, returns the ones to leave alone and their hashes: nothing about them
+    /// changed since the last scan. They still count when looking for duplicates. No hash: not now.
+    internal Func<List<string>,Dictionary<string,string>> Unchanged;
+    internal Action<string> Kept;
 
     /// Folders (with a trailing slash) to leave out of the walk entirely, such as another
     /// burrow's sources. A folder that holds its own .bitburrow is always left out.
@@ -187,8 +191,15 @@ sealed class Backup : IDisposable
         var plan=Plan();
         int total=plan.Count(p=>!p.EndsWith("\\")),done=0;
         if (Progress!=null) Progress(0,total);
+        var kept=Unchanged==null ? new Dictionary<string,string>() : Unchanged(plan.Where(p=>!p.EndsWith("\\")).ToList());
+        foreach (var file in kept) if (file.Value!="" && !pending.ContainsKey(file.Value)) pending[file.Value]=file.Key;
         foreach (string path in plan) {
             Checkpoint();
+            if (kept.ContainsKey(path)) {
+                Kept(path);
+                if (Progress!=null) Progress(++done,total);
+                continue;
+            }
             if (path.EndsWith("\\")) {
                 if (FolderFound!=null) FolderFound(new Item(path.TrimEnd('\\')){RootPath=source,IsFolder=true,Status=""});
                 continue;

@@ -854,6 +854,307 @@ class Tests
             using (var locked=File.OpenRead(item.Source)) scanner.Inspect(item);
             Check(item.Reason=="","fixture • video sampling "+item.Reason);
         }
+        VideoTests(obj);
+    }
+
+    // --- Which frames of a video are checked (src/FrameSearch.cs).
+    struct Look { internal double Time,Slack; internal bool Coarse; }
+    static List<Look> Search(double duration,int frames,Func<double,double> score,List<double> progress=null)
+    {
+        var looks=new List<Look>();
+        FrameSearch.Run(duration,frames,(time,slack,coarse)=>{
+            looks.Add(new Look{Time=time,Slack=slack,Coarse=coarse});
+            return score(time);
+        },progress==null ? (Action<double>)null : progress.Add);
+        return looks;
+    }
+    static string Times(IEnumerable<Look> looks)
+    {
+        return String.Join(" ",looks.Select(x=>x.Time.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+    }
+
+    static void FrameSearchTests()
+    {
+        // The same table is in desktop/model.rs (`frames_checked_matches_the_engine`); the two have to agree.
+        double[][] table={ new[]{0.0,1,1,1}, new[]{1.0,1,1,1}, new[]{5.0,1,1,1}, new[]{6.0,2,2,2}, new[]{60.0,6,12,12},
+            new[]{600.0,12,25,120}, new[]{1800.0,18,37,360}, new[]{3600.0,23,47,720}, new[]{7200.0,29,60,1440}, new[]{86400.0,69,143,17280} };
+        foreach (var row in table)
+            Check(FrameSearch.Frames(row[0],FrameSearch.Quick)==row[1] && FrameSearch.Frames(row[0],FrameSearch.Balanced)==row[2] &&
+                FrameSearch.Frames(row[0],FrameSearch.Thorough)==row[3],"frames to check in "+row[0]+"s");
+        Check(FrameSearch.Cover(0,5)==1 && FrameSearch.Cover(10,5)==2 && FrameSearch.Cover(10.1,5)==3,"cover rounds up, at least one");
+        Check(String.Join(" ",FrameSearch.Order(8))=="0 4 2 6 1 5 3 7","order halves the gaps");
+        Check(String.Join(" ",FrameSearch.Order(6))=="0 4 2 1 5 3","order skips positions past the count");
+        Check(!FrameSearch.Order(0).Any() && String.Join(" ",FrameSearch.Order(1))=="0","order of none and of one");
+        Check(Enumerable.Range(1,300).All(n=>FrameSearch.Order(n).OrderBy(x=>x).SequenceEqual(Enumerable.Range(0,n))),"order visits every frame once");
+
+        var progress=new List<double>();
+        var looks=Search(80,8,t=>0,progress);
+        Check(Times(looks)=="5 45 25 65 15 55 35 75","clean video: segment centres, spread first");
+        Check(looks.All(x=>x.Coarse && x.Slack==2.5),"coarse frames may be a quarter gap off");
+        Check(progress.SequenceEqual(Enumerable.Range(1,8).Select(i=>i/8.0)),"progress counts coarse frames");
+        Check(Search(80,8,t=>.049).Count==8,"scores below the hint level are not followed up");
+        Check(Search(80,8,t=>.90).Count==1,"a settled score stops at once");
+        Check(Search(80,8,t=>t==45 ? .95 : 0).Count==2,"a settled score stops the coarse pass");
+
+        looks=Search(100,10,t=>t==5 ? .20 : 0);
+        Check(Times(looks)=="5 0 10 2.5 7.5 3.75 6.25","a suspicious frame is closed in on and the rest skipped");
+        Check(looks[0].Coarse && looks.Skip(1).All(x=>!x.Coarse),"frames of a climb are not coarse");
+        Check(looks[1].Slack==1.25 && looks[3].Slack==.625,"climb slack shrinks with the step");
+        looks=Search(100,10,t=>t==5 ? .3 : t==10 ? .6 : 0);
+        Check(Times(looks)=="5 0 10 7.5 12.5 8.75 11.25","the climb moves to the higher side");
+        looks=Search(100,10,t=>t==5 ? .5 : t==10 ? .95 : 0);
+        Check(Times(looks)=="5 0 10","the climb stops at a settled score");
+        looks=Search(7200,1,t=>.5);
+        Check(looks.Count(x=>!x.Coarse)==12 && looks.Count==13,"a climb takes at most 12 extra frames");
+        Check(Search(100,100,t=>.5).Count==1,"a gap under two seconds leaves nothing to climb");
+
+        looks=Search(40,10,t=>t==6 ? .10 : t==14 ? .15 : t==22 ? .06 : t==30 ? .12 : 0);
+        Check(looks.Take(10).All(x=>x.Coarse) && Times(looks.Skip(10))=="12 16 13 15 28 32 29 31 4 8 5 7",
+            "the three highest hints are climbed after the coarse pass, highest first");
+        looks=Search(40,10,t=>t==6 ? .10 : t==14 ? .15 : t==12 ? .3 : 0);
+        Check(looks.Count>10 && looks.Skip(10).All(x=>x.Time>10 && x.Time<18),"a hint that turns suspicious ends the search");
+        looks=Search(1000,10,t=>t==50 ? .10 : t==150 ? .15 : t==250 ? .12 : 0);
+        Check(looks.Count(x=>!x.Coarse)==12,"hints share one budget of 12 extra frames");
+
+        bool inside=true,within=true;
+        var random=new Random(7);
+        for (int i=0;i<500;i++) {
+            double duration=.1+random.NextDouble()*5000;
+            int frames=FrameSearch.Frames(duration,1+i%3);
+            looks=Search(duration,frames,t=>random.NextDouble()*(i%2==0 ? .25 : .1));
+            inside&=looks.All(x=>x.Time>=0 && x.Time<duration);
+            within&=looks.Count<=frames+12 && looks.Count(x=>!x.Coarse)<=12;
+        }
+        Check(inside,"every frame time is inside the video");
+        Check(within,"no video takes more than 12 extra frames");
+    }
+
+    // --- The notification (src/Notice.cs). Only its XML: showing one would pop up on the user's screen.
+    static void NoticeTests()
+    {
+        string nasty="a<b>&\"c'";
+        var document=new System.Xml.XmlDocument();
+        document.LoadXml(Notice.Xml(nasty,"open&\"<",new[]{
+            new KeyValuePair<string,string>("backup","Back up"),new KeyValuePair<string,string>("k<\"&",nasty)}));
+        var texts=document.SelectNodes("/toast/visual/binding/text");
+        Check(document.DocumentElement.GetAttribute("launch")=="open&\"<","notification launch argument is escaped");
+        Check(texts.Count==2 && texts[0].InnerText=="BitBurrow" && texts[1].InnerText==nasty,"notification text is escaped");
+        var actions=document.SelectNodes("/toast/actions/action").Cast<System.Xml.XmlElement>().ToList();
+        Check(actions.Count==2 && actions[0].GetAttribute("content")=="Back up" && actions[0].GetAttribute("arguments")=="backup" &&
+            actions[1].GetAttribute("content")==nasty && actions[1].GetAttribute("arguments")=="k<\"&","notification buttons in order and escaped");
+        document.LoadXml(Notice.Xml("","show",new KeyValuePair<string,string>[0]));
+        Check(document.SelectNodes("//action").Count==0,"notification without buttons");
+    }
+
+    static string Render(string picture,string name,int seconds)
+    {
+        var composition=new MediaComposition();
+        composition.Clips.Add(Wait(MediaClip.CreateFromImageFileAsync(Wait(StorageFile.GetFileFromPathAsync(picture)),TimeSpan.FromSeconds(seconds))));
+        string video=Path.Combine(root,name);
+        File.WriteAllBytes(video,new byte[0]);
+        var render=composition.RenderToFileAsync(Wait(StorageFile.GetFileFromPathAsync(video)));
+        while (render.Status==AsyncStatus.Started) Thread.Sleep(50);
+        Check(render.GetResults()==TranscodeFailureReason.None,"rendered "+name);
+        return video;
+    }
+
+    // The open reader behind a video check (src/VideoFrames.cs) and what Scanner does with it.
+    static void VideoTests(string obj)
+    {
+        string halves=Path.Combine(root,"halves.png");
+        using (var bitmap=new System.Drawing.Bitmap(640,480))
+        using (var drawing=System.Drawing.Graphics.FromImage(bitmap)) {
+            drawing.Clear(System.Drawing.Color.Blue);
+            drawing.FillRectangle(System.Drawing.Brushes.Red,0,0,640,240);
+            bitmap.Save(halves,System.Drawing.Imaging.ImageFormat.Png);
+        }
+        string video=Render(halves,"thirty.mp4",30);
+        double length;
+        using (var frames=VideoFrames.Open(video,none)) {
+            length=frames.Duration;
+            Check(Math.Abs(frames.Duration-30)<.5,"reader duration "+frames.Duration);
+            foreach (double at in new[]{0.0,29.0,12.5,3.0}) {
+                var picture=frames.At(at,.5,none);
+                Check(picture.Bmp[0]=='B' && picture.Bmp[1]=='M' && Math.Abs(picture.Time-at)<=1.1,"frame near "+at+"s, got "+picture.Time);
+            }
+            var frame=frames.At(1,0,none).Bmp;
+            int width=BitConverter.ToInt32(frame,18),height=BitConverter.ToInt32(frame,22),rows=Math.Abs(height);
+            Check(frame.Length==54+width*rows*4 && BitConverter.ToInt32(frame,2)==frame.Length,"frame is a whole 32-bit BMP");
+            Func<int,int> pixel=fromTop=>54+((height<0 ? fromTop : rows-1-fromTop)*width+width/2)*4;
+            int top=pixel(rows/4),bottom=pixel(rows*3/4);
+            Check(frame[top+2]>180 && frame[top]<80 && frame[bottom]>180 && frame[bottom+2]<80,"frame is upright and BGR");
+            var last=frames.At(frames.Duration-.1,0,none);
+            Check(last.Time>28 && last.Time<30,"a time just before the end gives a late frame, got "+last.Time);
+            var cancelled=new CancellationTokenSource();
+            cancelled.Cancel();
+            bool halted=false;
+            try { frames.At(5,0,cancelled.Token); } catch (OperationCanceledException) { halted=true; }
+            Check(halted,"a cancelled read throws");
+        }
+        using (File.Open(video,FileMode.Open,FileAccess.ReadWrite,FileShare.None)) {}
+        Check(true,"reader lets go of the file");
+        string broken=Path.Combine(root,"broken.mp4");
+        File.WriteAllText(broken,"not a video");
+        bool refused=false;
+        try { VideoFrames.Open(broken,none).Dispose(); } catch (Exception) { refused=true; }
+        Check(refused,"reader refuses a file that is no video");
+        ReaderTests();
+
+        using (var scanner=new Scanner(new Models(Path.GetFullPath("tests/safe.fixture"),obj))) {
+            // Legacy (one every 5 s), Quick, Balanced, Thorough. The rendered clip is a few ms over 30 s.
+            int[] expected={FrameSearch.Cover(length,5),FrameSearch.Frames(length,1),FrameSearch.Frames(length,2),FrameSearch.Frames(length,3)};
+            for (int level=0;level<4;level++) {
+                int frames=0,kept=0;
+                scanner.Level=level;
+                scanner.VideoProgress=x=>frames++;
+                scanner.Checked=(i,o)=>kept++;
+                var item=new Item(video);
+                scanner.Inspect(item);
+                Check(item.Reason=="" && frames==expected[level] && kept==1,"level "+level+" checks "+expected[level]+" frames, checked "+frames+" "+item.Reason);
+            }
+            int stored=0;
+            scanner.Checked=(i,o)=>stored++;
+            var failed=new Item(broken);
+            scanner.Inspect(failed);
+            Check(failed.Reason.StartsWith("Scan incomplete") && stored==0,"a failed check is not stored "+failed.Reason);
+            var cancel=new CancellationTokenSource();
+            scanner.token=cancel.Token;
+            scanner.VideoProgress=x=>cancel.Cancel();
+            bool halted=false;
+            try { scanner.Inspect(new Item(video)); } catch (OperationCanceledException) { halted=true; }
+            Check(halted && stored==0,"a cancelled check is not stored");
+            scanner.token=none;
+            scanner.VideoProgress=null;
+            // The header promises 30 s, but the sample table of the video track ends half way.
+            var bytes=File.ReadAllBytes(video);
+            int table=Enumerable.Range(0,bytes.Length-20).First(i=>bytes[i]=='s' && bytes[i+1]=='t' && bytes[i+2]=='s' && bytes[i+3]=='z');
+            bytes[table+12]=0; bytes[table+13]=0; bytes[table+14]=1; bytes[table+15]=194; // 450 samples
+            string cut=Path.Combine(root,"cut-short.mp4");
+            File.WriteAllBytes(cut,bytes);
+            var half=new Item(cut);
+            scanner.Inspect(half);
+            Check(half.Reason.StartsWith("Scan incomplete") && stored==0,"a video whose second half is missing is not passed as checked: "+half.Reason);
+            int asked=0;
+            scanner.Known=i=>{ asked++; return null; };
+            scanner.Inspect(new Item(halves));
+            Check(asked==0 && stored==0,"stored scores are for videos only");
+        }
+        using (var scanner=new Scanner(new Models(Path.GetFullPath("tests/flag.fixture"),obj))) {
+            int frames=0;
+            double adult=0;
+            scanner.Level=FrameSearch.Thorough;
+            scanner.VideoProgress=x=>frames++;
+            scanner.Checked=(i,o)=>adult=o.Adult;
+            var item=new Item(video);
+            scanner.Inspect(item);
+            Check(item.Route=="Explicit" && frames==1 && adult>=.90,"explicit video is settled by its first frame and stored");
+        }
+        // No models at all: stored scores are all it needs.
+        using (var scanner=new Scanner(none,5)) {
+            int stored=0;
+            scanner.Checked=(i,o)=>stored++;
+            scanner.Known=i=>new Scanner.Observation {Adult=.95};
+            var item=new Item(video);
+            scanner.Inspect(item);
+            Check(item.Route=="Explicit" && item.Reason=="" && stored==0,"stored explicit score is reused "+item.Reason);
+            scanner.Known=i=>new Scanner.Observation {Adult=.5,Group=true};
+            item=new Item(video);
+            scanner.Inspect(item);
+            Check(item.Reason.Contains("Possible explicit content") && item.Tags=="Group photo","stored doubtful score holds again");
+            string passport=Path.Combine(root,"passport.mp4");
+            File.Copy(video,passport);
+            scanner.Known=i=>new Scanner.Observation {Motorcycle=.9};
+            item=new Item(passport);
+            scanner.Inspect(item);
+            Check(item.Route=="Motorcycles" && item.Reason.Contains("Possible ID or contract"),"the file name check applies to stored scores");
+        }
+    }
+
+    // What Read does when the Windows reader stops early. No file makes it do that on demand (seeking past the
+    // last frame gives no frame at all), so the reader itself is scripted; the frames are real samples.
+    static void ReaderTests()
+    {
+        const int End=2,Failed=1;
+        Func<double,double,object[][],string> read=(wanted,slack,steps)=>{
+            var type=typeof(VideoFrames);
+            var hidden=System.Reflection.BindingFlags.Instance|System.Reflection.BindingFlags.NonPublic;
+            var frames=(VideoFrames)Activator.CreateInstance(type,true);
+            var reader=new ScriptedReader(type.GetNestedType("IReader",System.Reflection.BindingFlags.NonPublic),steps);
+            type.GetField("reader",hidden).SetValue(frames,reader.GetTransparentProxy());
+            type.GetField("width",hidden).SetValue(frames,2);
+            type.GetField("height",hidden).SetValue(frames,2);
+            try { return "frame "+frames.At(wanted,slack,none).Time.ToString(System.Globalization.CultureInfo.InvariantCulture); }
+            catch (IOException ex) { return ex.Message; }
+            finally { type.GetField("reader",hidden).SetValue(frames,null); }
+        };
+        Func<double,int,object[]> step=(time,flags)=>new object[]{time,flags};
+        Func<int,object[]> only=flags=>new object[]{null,flags};
+        string got=read(10,0,new[]{step(10,0)});
+        Check(got=="frame 10","the frame at the wanted time "+got);
+        got=read(20,.5,new[]{step(5,0),only(Failed)});
+        Check(got=="Damaged video.","a reader error throws, the last good frame is not taken: "+got);
+        got=read(20,.5,new[]{step(19.2,Failed)});
+        Check(got=="Damaged video.","a reader error that comes with a frame short of the wanted time throws: "+got);
+        got=read(20,0,new[]{step(5,0),only(End)});
+        Check(got=="No frame at this time.","an end of stream long before the wanted time throws: "+got);
+        got=read(20,0,new[]{step(18.9,0),only(End)});
+        Check(got=="No frame at this time.","an end of stream more than a second early throws: "+got);
+        got=read(20,0,new[]{step(19,0),only(End)});
+        Check(got=="frame 19","an end of stream a second early gives the last frame: "+got);
+        got=read(20,3,new[]{step(17,0),only(End)});
+        Check(got=="frame 17","a wider slack allows an earlier last frame: "+got);
+        got=read(20,3,new[]{step(16.9,0),only(End)});
+        Check(got=="No frame at this time.","but not one earlier than the slack: "+got);
+        got=read(20,0,new[]{only(End)});
+        Check(got=="No frame at this time.","an end of stream without any frame throws: "+got);
+    }
+
+    [System.Runtime.InteropServices.DllImport("mfplat.dll",PreserveSig=false)] static extern void MFCreateSample(out IntPtr sample);
+    [System.Runtime.InteropServices.DllImport("mfplat.dll",PreserveSig=false)] static extern void MFCreateMemoryBuffer(int size,out IntPtr buffer);
+    [System.Runtime.InteropServices.ComImport,System.Runtime.InteropServices.Guid("045FA593-8799-42b8-BC8D-8968C6453507"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    interface ITestBuffer { void Lock(); void Unlock(); void GetCurrentLength(); void SetCurrentLength(int length); }
+    // Only AddBuffer is called: the 30 attribute methods and the 9 sample methods before it keep its place.
+    [System.Runtime.InteropServices.ComImport,System.Runtime.InteropServices.Guid("c40a00f2-b93a-4d80-ae8c-5a1c634f58e4"),
+     System.Runtime.InteropServices.InterfaceType(System.Runtime.InteropServices.ComInterfaceType.InterfaceIsIUnknown)]
+    interface ITestSample {
+        void A1(); void A2(); void A3(); void A4(); void A5(); void A6(); void A7(); void A8(); void A9(); void A10();
+        void A11(); void A12(); void A13(); void A14(); void A15(); void A16(); void A17(); void A18(); void A19(); void A20();
+        void A21(); void A22(); void A23(); void A24(); void A25(); void A26(); void A27(); void A28(); void A29(); void A30();
+        void B1(); void B2(); void B3(); void B4(); void B5(); void B6(); void B7(); void B8(); void B9();
+        void AddBuffer(IntPtr buffer);
+    }
+    // Stands in for the reader: each ReadSample takes the next {time or null for no frame, flags}.
+    sealed class ScriptedReader : System.Runtime.Remoting.Proxies.RealProxy
+    {
+        readonly Queue<object[]> steps;
+        public ScriptedReader(Type reader,object[][] steps):base(reader) { this.steps=new Queue<object[]>(steps); }
+        public override System.Runtime.Remoting.Messaging.IMessage Invoke(System.Runtime.Remoting.Messaging.IMessage message)
+        {
+            var call=(System.Runtime.Remoting.Messaging.IMethodCallMessage)message;
+            var args=call.Args;
+            if (call.MethodName=="ReadSample") {
+                var next=steps.Dequeue();
+                args[2]=0;
+                args[3]=(int)next[1];
+                args[4]=next[0]==null ? 0L : (long)Math.Round((double)next[0]*1e7);
+                args[5]=next[0]==null ? null : Sample(call.MethodBase.GetParameters()[5].ParameterType.GetElementType());
+            }
+            return new System.Runtime.Remoting.Messaging.ReturnMessage(null,args,args.Length,call.LogicalCallContext,call);
+        }
+        // A real sample holding one black 2x2 frame, typed as the reader's own sample interface.
+        static object Sample(Type type)
+        {
+            IntPtr sample,buffer;
+            MFCreateSample(out sample);
+            MFCreateMemoryBuffer(16,out buffer);
+            ((ITestBuffer)System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(buffer)).SetCurrentLength(16);
+            ((ITestSample)System.Runtime.InteropServices.Marshal.GetObjectForIUnknown(sample)).AddBuffer(buffer);
+            System.Runtime.InteropServices.Marshal.Release(buffer);
+            var typed=System.Runtime.InteropServices.Marshal.GetTypedObjectForIUnknown(sample,type);
+            System.Runtime.InteropServices.Marshal.Release(sample);
+            return typed;
+        }
     }
 
     static void Press(FrameworkElement window,string name)
@@ -1200,6 +1501,8 @@ class Tests
             GroupStatsTests();
             WatchTests();
             PlanTests();
+            FrameSearchTests();
+            NoticeTests();
             System.Threading.Tasks.Task.Run((Action)Media).GetAwaiter().GetResult();
             return 0;
         } catch (Exception ex) { Console.WriteLine(ex); return 1; }

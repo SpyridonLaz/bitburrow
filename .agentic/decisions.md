@@ -31,11 +31,18 @@ Never re-propose a rejected or superseded idea without new information.
 | 2026-12-22 | A backup continues past files that fail and reports them; it stops only for a full or disconnected drive, Cancel, or a selection that no longer matches the catalog. Cleanup still stops at the first failure and refuses to run with a source missing | User request ("Fix safety first") |
 | 2026-12-22 | Held files still get no preview. So does a "Backup only" entry that was unmarked as Explicit, or on hold when its original went, until the user approves a category (`withheld`). In doubt about an older version, it asks again. For a video preview the original is checked by size, identity and date, and a backup copy by size, not by hash: hashing a long video for one frame would keep the app busy | `docs/refactor-plan.md` §6; user report that previews don't work |
 | (spec) | Physical organization / migration of real archives stays locked | `../CLAUDE.md`: no destructive migration authorized |
-| 2026-12-23 | How often a scan checks a video is a user setting (1 to 30 seconds per frame, default 5), for all burrows. Files flagged at a finer setting stay Explicit at a coarser one, by hash (`desktop_private`) | User request |
+| 2026-12-24 | Videos are checked by a coarse-to-fine search with a frame limit that grows slowly with length; the setting is Quick / Balanced (default) / Thorough. Accepted: in Quick and Balanced a short explicit scene in a long video is missed more often than at one frame every 5 seconds. A pure binary search can't work: a clean frame doesn't say which side a scene is on | User choice; full coverage of a 2-hour video took 1440 frames |
+| 2026-12-24 | Video frames come from one Media Foundation reader that stays open, at full size, with MediaComposition as fallback. Smaller frames were tried and dropped: hardly faster, and they moved scores by up to 0.15 | Measured: opening the video again for every frame cost more than all the models; the new frames are also closer to the original colours |
+| 2026-12-24 | Automatic scans are quick (only files whose size, modified time, identity or group changed); the user's own Scan reads everything. An edit that keeps size and modified time waits for a full scan. Backup and cleanup re-hash anyway | User request: check for changed files every minute and handle only those |
+| 2026-12-24 | Changes are scanned first, then a Windows notification (a banner when the window is in front) offers **Show results** and **Back up**, which copies only the changes without asking again. Counts only: no names, and never the word Explicit | User request |
+| 2026-12-24 | A file the user marked Explicit or put on hold keeps that when its contents change; another file that takes an Explicit file's name waits in Review | Skeptic V-7: automatic scans and the notification's **Back up** would otherwise release it unseen |
+| 2026-12-24 | Double-click opens the original in its default program. Programs, scripts and shortcuts are only selected in Explorer. An Explicit file opens only with previews switched on, a held file opens. A file whose original is gone doesn't: a program saving into the backup copy would break it | User request; the exceptions are safety defaults |
 
 ## Superseded
 | Was | Replaced by |
 |---|---|
+| 2026-12-23 Seconds per video frame as a setting (1 to 30, default 5) | 2026-12-24 Quick / Balanced / Thorough. Still true: files flagged once stay Explicit by hash (`desktop_private`) |
+| 2026-12-16 New files trigger a full scan plus a balloon | 2026-12-24 quick scan, then a notification with buttons |
 | 2026-12-15 Remove location needs ≥2 locations and only drops the profile entry | 2026-12-16 Remove location for the last one too, with optional burrow removal that keeps the files |
 | 2026-12-15 A removed source's items stay in the list | 2026-12-16 Removing a source or Stop tracking takes its items off the list |
 | Version "3.0.0-preview.1" / "3.0.0" | 0.3.0 |

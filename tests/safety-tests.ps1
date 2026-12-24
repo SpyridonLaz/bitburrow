@@ -1439,10 +1439,10 @@ try{
   Check ((At (Entries (Scan $fx)) $edited).category -eq 'Documents') 'renamed and edited: the hold was for the old bytes only'
 
   $fx=New-Fx 'a.txt','b.txt'; $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'b.txt'
-  $x=At (Entries (Scan $fx @{sample=30})) $a; $x.category='Review';$x.reason='Manual'; $null=Edit $fx $x
+  $x=At (Entries (Scan $fx @{check='quick'})) $a; $x.category='Review';$x.reason='Manual'; $null=Edit $fx $x
   $null=Take-Name $a $b $then
-  $y=At (Entries (Scan $fx @{sample=30})) $b
-  Check (Held-By-Hand $y) "scans with sample 30: held, renamed to a freed name, stays on hold [$($y.category)/$($y.reason)]"
+  $y=At (Entries (Scan $fx @{check='quick'})) $b
+  Check (Held-By-Hand $y) "scans with the quick video check: held, renamed to a freed name, stays on hold [$($y.category)/$($y.reason)]"
 
   # R-59: a deleted original has the same file number and hash as the renamed file. Its tag or category must not
   # count as newer than a hold put on the file that is there.
@@ -1529,7 +1529,7 @@ try{
   }
 
   if(Mine 2){
-  '# file numbers of locked files, and the sampling interval'
+  '# file numbers of locked files, and the video check setting'
   $asm=[Reflection.Assembly]::LoadFrom($exe); $flags=[Reflection.BindingFlags]'Static,Public,NonPublic'
   $identity=$asm.GetType('Library').GetMethod('Identity',$flags,$null,[type[]]@([string]),$null)
   $fx=New-Fx 'a.txt'; $a=Join-Path $fx.src 'a.txt'
@@ -1540,13 +1540,227 @@ try{
   Check ($held -eq $free) 'identity by path is read while the file is locked'
   Check ($identity.Invoke($null,[object[]]@([string](Join-Path $fx.src 'none.txt'))) -eq '') 'identity of a missing file is empty'
   $engine=$asm.GetType('Engine'); $request=$engine.GetNestedType('Request',[Reflection.BindingFlags]'Public,NonPublic')
-  $sample=$engine.GetMethod('Sample',$flags)
-  $wrong=@(foreach($case in @(@([int]::MinValue,5),@(-1,5),@(0,5),@(1,1),@(5,5),@(30,30),@(31,30),@([int]::MaxValue,30))){
-    $r=[Activator]::CreateInstance($request,$true); $request.GetField('sample').SetValue($r,[int]$case[0])
-    $got=$sample.Invoke($null,[object[]]@($r)); if($got -ne $case[1]){"$($case[0])->$got"} })
-  Check ($wrong.Count -eq 0) "sample: none or negative is 5 seconds, at most 30 [$($wrong -join ' ')]"
-  Check ([Activator]::CreateInstance($request,$true).sample -eq 0) 'sample: a request without the field has none'
+  $level=$engine.GetMethod('Level',$flags)
+  $wrong=@(foreach($case in @(@('',2),@($null,2),@('quick',1),@('balanced',2),@('thorough',3),@('QUICK',2),@('nonsense',2))){
+    $r=[Activator]::CreateInstance($request,$true); $request.GetField('check').SetValue($r,$case[0])
+    $got=$level.Invoke($null,[object[]]@($r)); if($got -ne $case[1]){"$($case[0])->$got"} })
+  Check ($wrong.Count -eq 0) "video check: quick 1, thorough 3, anything else balanced [$($wrong -join ' ')]"
+  $r=[Activator]::CreateInstance($request,$true)
+  Check ($r.check -eq '' -and !$r.quick -and !$r.retry) 'a request without these fields asks for a full, balanced scan'
   }
+  # --- the minute check (probe) and the quick scan it starts
+  # Files changed or made in the last 30 s count as still being written, so they are dated instead of waited for.
+  function Age($path,$minutes=60){ $then=(Get-Date).ToUniversalTime().AddMinutes(-$minutes); [IO.File]::SetCreationTimeUtc($path,$then); [IO.File]::SetLastWriteTimeUtc($path,$then) }
+  function Aged-Fx([string[]]$files){ $fx=New-Fx $files; foreach($f in $files){ Age (Join-Path $fx.src $f) 120 }; $fx }
+  function Look($fx,$extra=@{}){ $r=Run (Req $fx 'probe' $extra); if(Err $r){throw "probe: $(Err $r)"}; Msg $r 'probe' }
+  function Is($p,$fresh,$changed,$gone){
+    $p.fresh -eq $fresh -and $p.changed -eq $changed -and $p.gone -eq $gone -and $p.found -eq ($fresh+$changed+$gone) -and
+      $(if($p.found){$p.print -match '^[0-9A-F]{64}$'}else{$p.print -eq ''})
+  }
+  function Show($p){ "found=$($p.found) fresh=$($p.fresh) changed=$($p.changed) gone=$($p.gone)" }
+  function Quick($fx){ $r=Scan $fx @{quick=$true}; if(Err $r){throw "quick scan: $(Err $r)"}; Entries $r }
+  # Other bytes of the same length under the same modified time, in the same file.
+  function Sneak($path){ $then=[IO.File]::GetLastWriteTimeUtc($path); $text=[IO.File]::ReadAllText($path); [IO.File]::WriteAllText($path,('#'*$text.Length)); [IO.File]::SetLastWriteTimeUtc($path,$then) }
+
+  if(Mine 8){
+  '# probe: new, edited and missing files'
+  $script:n=1000  # an earlier block may have left a string in $n, which is this counter
+  $fx=Aged-Fx 'a.txt','b.txt'; $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'b.txt'; $new=Join-Path $fx.src 'n.txt'
+  $null=Scan $fx
+  $p=Look $fx; Check (Is $p 0 0 0) "nothing changed: nothing found [$(Show $p)]"
+  Put $new 'new'
+  $p=Look $fx; Check (Is $p 0 0 0) "a file just written waits [$(Show $p)]"
+  [IO.File]::SetLastWriteTimeUtc($new,(Get-Date).ToUniversalTime().AddHours(-1))
+  $p=Look $fx; Check (Is $p 0 0 0) "a file just made with an old date, as a copy is, waits [$(Show $p)]"
+  Age $new
+  $p=Look $fx; $first=$p.print; Check (Is $p 1 0 0) "a new file at rest is found [$(Show $p)]"
+  Check ((Look $fx).print -eq $first) 'the same changes give the same print'
+  Put $a 'edited and longer'
+  $p=Look $fx; Check ((Is $p 1 0 0) -and $p.print -eq $first) "a listed file just edited waits [$(Show $p)]"
+  Age $a 40
+  $p=Look $fx; Check ((Is $p 1 1 0) -and $p.print -ne $first) "a rested edit is found and changes the print [$(Show $p)]"
+  $second=$p.print; Age $a 20
+  Check ((Look $fx).print -ne $second) 'the same file edited again gives another print'
+  Remove-Item -LiteralPath $b
+  $p=Look $fx; Check (Is $p 1 1 1) "a deleted original is found as gone [$(Show $p)]"
+  $null=Quick $fx
+  $p=Look $fx; Check (Is $p 0 0 0) "after a quick scan nothing is left to find [$(Show $p)]"
+  Move-Item -LiteralPath $a (Join-Path $fx.src 'moved.txt')
+  $p=Look $fx; Check (Is $p 1 0 1) "a rename is one new and one gone [$(Show $p)]"
+
+  $fx=Aged-Fx 'a.txt','keep.txt'; $a=Join-Path $fx.src 'a.txt'
+  $null=Prepare $fx; Remove-Item -LiteralPath $a; $null=Scan $fx
+  Check ((At (Load $fx) $a).removed) 'setup: the deleted original is listed as removed'
+  $p=Look $fx; Check (Is $p 0 0 0) "a file already listed as removed is not gone again [$(Show $p)]"
+  Put $a 'a.txt'; Age $a
+  $p=Look $fx; Check (Is $p 1 0 0) "an original that came back counts as new [$(Show $p)]"
+
+  '# probe: files the scan could not take'
+  $fx=Aged-Fx 'ok.txt','locked.txt'; $locked=Join-Path $fx.src 'locked.txt'
+  $h=Lock $locked
+  try{
+    $null=Scan $fx
+    $p=Look $fx; Check (Is $p 0 0 0) "a rejected file is not found again [$(Show $p)]"
+    $p=Look $fx @{retry=$true}; Check (Is $p 0 0 0) "retry leaves a file that still cannot be opened [$(Show $p)]"
+  }finally{ $h.Dispose() }
+  $p=Look $fx; Check (Is $p 0 0 0) "without retry a rejected file stays out after it is closed [$(Show $p)]"
+  $p=Look $fx @{retry=$true}; Check (Is $p 1 0 0) "retry finds a rejected file that opens now [$(Show $p)]"
+  }
+
+  if(Mine 10){
+  '# quick scan: unchanged files are not read'
+  $script:n=2000  # an earlier block may have left a string in $n, which is this counter
+  $fx=Aged-Fx 'a.txt','b.txt','c.txt'; $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'b.txt'; $c=Join-Path $fx.src 'c.txt'
+  $null=Prepare $fx; $was=Load $fx
+  $h=Lock $a; try{ $r=Scan $fx @{quick=$true} }finally{ $h.Dispose() }
+  $x=At (Entries $r) $a
+  Check ((Err $r) -eq '' -and (Msg $r 'done').errors -eq 0 -and $x.hash -eq (At $was $a).hash -and $x.verified) "a locked unchanged file keeps its entry without being read [errors=$((Msg $r 'done').errors)]"
+  Sneak $a
+  $x=At (Quick $fx) $a
+  Check ($x.hash -eq (At $was $a).hash) 'an edit that keeps size and time goes unnoticed by a quick scan'
+  Check ((At (Entries (Scan $fx)) $a).hash -ne (At $was $a).hash) 'and a full scan notices it'
+  Put $b 'much longer contents than before'; Age $b
+  Put $c 'c.TXT'; Age $c 30
+  $e=Quick $fx
+  Check ((At $e $b).hash -ne (At $was $b).hash) 'a rested edit of another size is read'
+  Check ((At $e $c).hash -ne (At $was $c).hash) 'a rested edit of the same size at another time is read'
+  $old=(At $e $b).hash
+  Put $b 'written just now'; $new=Join-Path $fx.src 'n.txt'; Put $new 'new just now'
+  $e=Quick $fx
+  Check ((At $e $b).hash -eq $old -and !(At $e $b).removed) 'a file just edited is left as it was'
+  Check (!(At $e $new)) 'a new file just written is not listed yet'
+  Age $b; Age $new
+  $e=Quick $fx
+  Check ((At $e $b).hash -ne $old -and (At $e $new)) 'both are taken once they rest'
+  Remove-Item -LiteralPath $c
+  Check ((At (Quick $fx) $c).removed) 'a quick scan notices a deleted original'
+
+  $fx=Aged-Fx 'a.txt'; $a=Join-Path $fx.src 'a.txt'
+  $x=At (Entries (Scan $fx)) $a; $x.alias='nice.txt'; $x.tags='beach'; $x.category='Review'; $x.reason='Manual'; $null=Edit $fx $x
+  $x=At (Quick $fx) $a
+  Check ($x.alias -eq 'nice.txt' -and $x.tags -eq 'beach' -and $x.category -eq 'Review' -and $x.manual) 'a quick scan keeps decisions made by hand'
+
+  '# quick scan: exact duplicates'
+  $fx=Aged-Fx 'b.txt'; $b=Join-Path $fx.src 'b.txt'; $null=Scan $fx
+  $a=Join-Path $fx.src 'a.txt'; Copy-Item -LiteralPath $b $a; Age $a
+  $e=Quick $fx
+  Check ((At $e $a).reason -eq 'Exact duplicate' -and (At $e $b).category -ne 'Review') "a new file that repeats an old one is the duplicate, whatever its name [$((At $e $a).reason) | $((At $e $b).reason)]"
+  $e=Quick $fx
+  Check ((At $e $a).reason -eq 'Exact duplicate' -and (At $e $b).category -ne 'Review') 'and stays so at the next quick scan'
+  Remove-Item -LiteralPath $b
+  $x=At (Quick $fx) $a
+  Check ($x.category -eq 'Documents') "once the file it repeats is gone it is no duplicate [$($x.category)/$($x.reason)]"
+  $fx=Aged-Fx 'b.txt'; $b=Join-Path $fx.src 'b.txt'; $a=Join-Path $fx.src 'z.txt'; $null=Scan $fx
+  Copy-Item -LiteralPath $b $a; Age $a; $null=Quick $fx
+  Put $b 'the first one now says something else'; Age $b
+  $x=At (Quick $fx) $a
+  Check ($x.category -eq 'Documents') "once the file it repeats is edited it is no duplicate [$($x.category)/$($x.reason)]"
+
+  '# quick scan: standalone folders'
+  $fx=Aged-Fx 'pack\a.txt'; $a=Join-Path $fx.src 'pack\a.txt'; $null=Scan $fx
+  Put (Join-Path $fx.src 'pack\.burrowstandalone') ''
+  Check ([bool](At (Quick $fx) $a).group) 'a folder marked standalone since the last scan is picked up'
+  }
+
+  if(Mine 20){
+  '# changed contents of a file kept private or on hold'
+  $script:n=3000
+  foreach($mode in 'quick','full'){
+    $how=if($mode -eq 'quick'){@{quick=$true}}else{@{}}
+    $fx=Aged-Fx 'ex-edit.txt','ex-swap.txt','held-edit.txt','held-swap.txt','wh-edit.txt','wh-swap.txt','approved.txt','dup1.txt','dup2.txt','pack\s.txt'
+    function Of($name){ Join-Path $fx.src $name }
+    Put (Of 'dup2.txt') (Text (Of 'dup1.txt')); Age (Of 'dup2.txt')
+    $e=Entries (Scan $fx)
+    $dup=@($e|Where-Object{$_.reason -eq 'Exact duplicate'}); Check ($dup.Count -eq 1 -and $dup[0].category -eq 'Review' -and !$dup[0].manual) "$mode setup: the scan holds one duplicate"
+    $dup=$dup[0].path
+    foreach($set in @(@('ex-edit.txt','Explicit'),@('ex-swap.txt','Explicit'),@('held-edit.txt','Review'),@('held-swap.txt','Review'),@('approved.txt','Generic'),@('pack\s.txt','Review'))){
+      $x=At (Load $fx) (Of $set[0]); $x.category=$set[1]; $x.reason='Manual'; $r=Edit $fx $x; if(Err $r){throw "edit: $(Err $r)"}
+    }
+    foreach($name in 'wh-edit.txt','wh-swap.txt'){ $x=At (Load $fx) (Of $name); $x.withheld=$true; $r=Edit $fx $x; if(Err $r){throw "edit: $(Err $r)"} }
+    $new=@{}
+    foreach($name in 'ex-edit.txt','held-edit.txt','wh-edit.txt','approved.txt'){ $new[$name]="changed words of $name ($mode)"; Put (Of $name) $new[$name]; Age (Of $name) }
+    foreach($name in 'ex-swap.txt','held-swap.txt','wh-swap.txt'){
+      # Made while the old file still exists, so it cannot get the same file number.
+      $new[$name]="another file called $name ($mode)"; $other=Join-Path (Split-Path $fx.src) "other-$name"; Put $other $new[$name]; Age $other
+      Remove-Item -LiteralPath (Of $name); Move-Item -LiteralPath $other (Of $name)
+    }
+    Put $dup 'the duplicate now says something of its own'; Age $dup
+    Put (Of 'pack\.burrowstandalone') ''; Put (Of 'pack\s.txt') 'changed inside a standalone folder'; Age (Of 'pack\s.txt')
+    $r=Scan $fx $how; if(Err $r){throw "scan: $(Err $r)"}
+    foreach($round in "$mode scan",'next full scan','second full scan'){
+      $e=Entries $r
+      $x=At $e (Of 'ex-edit.txt')
+      Check ($x.category -eq 'Explicit') "$mode, $round`: an Explicit file edited in place stays Explicit [$($x.category)/$($x.reason)]"
+      foreach($name in 'ex-swap.txt','held-edit.txt','held-swap.txt','wh-edit.txt','wh-swap.txt'){
+        $x=At $e (Of $name)
+        Check ($x.category -eq 'Review' -and $x.manual -and !$x.verified -and !$x.target) "$mode, $round`: $name waits in Review [$($x.category) manual=$($x.manual) verified=$($x.verified)]"
+      }
+      $x=At $e (Of 'approved.txt')
+      Check ($x.category -eq 'Documents') "$mode, $round`: an approved file that changed is judged afresh [$($x.category)/$($x.reason)]"
+      $x=At $e $dup
+      Check ($x.category -eq 'Documents') "$mode, $round`: a file only the scanner held is judged afresh [$($x.category)/$($x.reason)]"
+      $x=At $e (Of 'pack\s.txt')
+      Check ($x.group -and $x.category -ne 'Review') "$mode, $round`: a standalone folder's file is left alone [$($x.category) group=$($x.group)]"
+      if($round -ne 'second full scan'){ $r=Scan $fx }
+    }
+    # An ordinary (unrestricted) copy: one asked for a private file is refused, then every other ready file.
+    $r=Copy-Files $fx @(At $e (Of 'ex-edit.txt'))
+    Check ((Err $r) -ne '') "$mode`: an unrestricted copy of the edited Explicit file is refused [$(Err $r)]"
+    $r=Copy-Files $fx @($e|Where-Object{$_.category -ne 'Review' -and $_.category -ne 'Explicit' -and !$_.group})
+    $plain=@(Backups $fx|Where-Object{$_.FullName -notmatch '\\Explicit\\'}|ForEach-Object{Text $_.FullName})
+    $leaked=@($new.Keys|Where-Object{$_ -ne 'approved.txt' -and $plain -contains $new[$_]})
+    Check ($leaked.Count -eq 0) "$mode`: no ordinary copy of the new contents [$($leaked -join ',')]"
+    Check ($plain -contains $new['approved.txt']) "$mode`: the approved file's new contents are copied [$(Err $r)]"
+    $x=At (Load $fx) (Of 'ex-edit.txt'); $x.category='Review'; $x.reason='Manual review'; $r=Edit $fx $x
+    Check ((Err $r) -eq '') "$mode`: the edited Explicit file can be unmarked [$(Err $r)]"
+    $waiting='ex-edit.txt','ex-swap.txt','held-edit.txt','held-swap.txt','wh-edit.txt','wh-swap.txt'
+    foreach($name in $waiting){
+      $x=At (Load $fx) (Of $name); $x.category='Documents'; $x.reason='Documents'; $x.withheld=$false; $r=Edit $fx $x
+      if(Err $r){throw "approve $name`: $(Err $r)"}
+    }
+    foreach($round in 'quick','full','full again'){
+      $r=Scan $fx $(if($round -eq 'quick'){@{quick=$true}}else{@{}}); $e=Entries $r
+      $bad=@($waiting|Where-Object{$x=At $e (Of $_); $x.category -ne 'Documents' -or $x.withheld})
+      Check ($bad.Count -eq 0) "$mode`: the approval sticks over a $round scan [$($bad -join ',')]"
+    }
+    $r=Copy-Files $fx @($waiting|ForEach-Object{At $e (Of $_)})
+    $plain=@(Backups $fx|Where-Object{$_.FullName -notmatch '\\Explicit\\'}|ForEach-Object{Text $_.FullName})
+    $missed=@($waiting|Where-Object{$plain -notcontains $new[$_]})
+    Check ($missed.Count -eq 0) "$mode`: approved files are copied [$($missed -join ',') $(Err $r)]"
+  }
+  }
+
+  if(Mine 8){
+  '# probe: files the user skipped or excluded are not tried again'
+  $script:n=4000
+  $fx=Aged-Fx 'ok.txt','listed.txt'; $null=Scan $fx
+  $listed=Join-Path $fx.src 'listed.txt'; $new=Join-Path $fx.src 'new.txt'; $locked=Join-Path $fx.src 'locked.txt'
+  Put $listed 'listed.txt changed and then excluded'; Age $listed
+  Put $new 'never to be backed up'; Age $new
+  Put $locked 'open in another program'; Age $locked
+  # An exclusion is a catalog record of these bytes without a copy.
+  In-Catalog $fx { foreach($p in $listed,$new){ Sql 'INSERT OR REPLACE INTO items(source,hash,target,tags,category) VALUES(?,?,?,?,?)' @($p,(Sha $p),'','','Files')|Out-Null } }
+  $h=Lock $locked
+  try{ $r=Scan $fx }finally{ $h.Dispose() }
+  Check ((Msg $r 'done').skips -eq 2 -and (Msg $r 'done').errors -eq 1) "setup: two excluded, one unreadable [skips=$((Msg $r 'done').skips) errors=$((Msg $r 'done').errors)]"
+  $p=Look $fx; Check (Is $p 0 0 0) "none is found without retry [$(Show $p)]"
+  $p=Look $fx @{retry=$true}; Check (Is $p 1 0 0) "retry finds the file that failed, not the excluded ones [$(Show $p)]"
+
+  $fx=Aged-Fx 'ok.txt'; $big=Join-Path $fx.src 'big.bin'; $f=[IO.File]::Create($big); $f.SetLength(300MB); $f.Close(); Age $big
+  $w=Start-Engine (Req $fx 'scan'); $lines=@()
+  try{
+    while($null -ne ($line=$w.p.StandardOutput.ReadLine())){
+      $lines+=$line; $j=$line|ConvertFrom-Json
+      if($j.kind -eq 'progress' -and $j.skip -and $j.file -like 'Checking file*'){ $w.in.WriteLine("skip $($j.seq)") }
+    }
+  }finally{ if(!$w.p.HasExited){$w.p.Kill()}; $w.in.Close() }
+  $r=@($lines|ForEach-Object{$_|ConvertFrom-Json})
+  Check ((Msg $r 'done').skips -eq 1 -and !(At (Entries $r) $big)) "setup: the new big file was skipped [skips=$((Msg $r 'done').skips)]"
+  $p=Look $fx @{retry=$true}; Check (Is $p 0 0 0) "retry does not bring back a file skipped by hand [$(Show $p)]"
+  $e=Entries (Scan $fx)
+  Check ([bool](At $e $big)) 'the next full scan takes it'
+  }
+
 }catch{
   "FAIL script stopped: $($_.Exception.Message) at line $($_.InvocationInfo.ScriptLineNumber)"; $script:fail++
 }finally{

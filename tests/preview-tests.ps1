@@ -643,16 +643,16 @@ $ended=$p.WaitForExit(15000); if(!$ended){ $p.Kill(); $p.WaitForExit() }
 $out=@($read.Result -split "`r?`n"|Where-Object{$_.Trim()}|ForEach-Object{$_|ConvertFrom-Json})
 Check ($ended -and $p.ExitCode -eq 2 -and (Err $out) -eq 'Cancelled. Completed copies retained.') "cancel during a video preview ends the engine [ended $ended, exit $($p.ExitCode), $(Err $out)]"
 Check (!@($out|Where-Object{$_.kind -eq 'thumbnail'})) "a cancelled video preview sends no picture"
-# Sampling interval, and what a video filed as Explicit keeps when a later scan samples less often.
-function Scan-Every($fx,$seconds){ $r=Req $fx 'scan' @{sample=$seconds}; if(Err $r){throw "scan: $(Err $r)"}; Entries $r }
-'# Sampling interval: any value is taken'
+# How thoroughly videos are checked, and what a video filed as Explicit keeps when a later scan checks less.
+function Scan-Checking($fx,$check){ $r=Req $fx 'scan' @{check=$check}; if(Err $r){throw "scan: $(Err $r)"}; Entries $r }
+'# Video check: any value is taken'
 $fx=New-Full; Copy-Item "$pictures\clip.mp4" $fx.src
-foreach($seconds in 0,-1,1,2,1000){
-  $x=At (Scan-Every $fx $seconds) 'clip.mp4'
-  Check ($x.category -eq 'Videos') "sample $seconds`: the video is scanned [$($x.category) | $($x.reason)]"
+foreach($check in '','quick','balanced','thorough','QUICK','nonsense',$null){
+  $x=At (Scan-Checking $fx $check) 'clip.mp4'
+  Check ($x.category -eq 'Videos') "check '$check': the video is scanned [$($x.category) | $($x.reason)]"
 }
 
-'# A video a scan filed as Explicit stays Explicit, however coarse the next scan is'
+'# A video a scan filed as Explicit stays Explicit, however quick the next check is'
 # Harmless material is never filed as Explicit, so it is written into the catalog the way a scan records it.
 function File-Explicit($fx,$name){
   foreach($old in @(Sql $fx 'SELECT payload FROM desktop_files')){
@@ -674,20 +674,20 @@ function Copy-Ordinary($fx,$x){ Req $fx 'copy' @{files=@(@{path=$x.path;hash=$x.
 
 $fx=New-Full; Copy-Item "$pictures\clip.mp4" $fx.src
 $null=Scan $fx; File-Explicit $fx 'clip.mp4'
-Still-Explicit (Scan-Every $fx 30) 'clip.mp4' 'sample 30'
-$e=Scan-Every $fx 30
-Still-Explicit $e 'clip.mp4' 'sample 30 again'
+Still-Explicit (Scan-Checking $fx 'quick') 'clip.mp4' 'quick check'
+$e=Scan-Checking $fx 'quick'
+Still-Explicit $e 'clip.mp4' 'quick check again'
 $r=Copy-Ordinary $fx (At $e 'clip.mp4')
 Check ((Err $r) -eq 'Selection changed or is on hold.') "an ordinary backup refuses it [$(Err $r)]"
 Check ((Outside-Explicit $fx).Count -eq 0) 'nothing of it lands outside the Explicit folder'
 $fx.engine=Engine 'explicit-bare' 'none'
 Still-Explicit (Scan $fx) 'clip.mp4' 'without models'
 $fx.engine=$full
-Still-Explicit (Scan-Every $fx 30) 'clip.mp4' 'without models, then sample 30'
+Still-Explicit (Scan-Checking $fx 'quick') 'clip.mp4' 'without models, then quick check'
 Rename-Item (Join-Path $fx.src 'clip.mp4') 'renamed.mp4'
-Still-Explicit (Scan-Every $fx 30) 'renamed.mp4' 'renamed'
+Still-Explicit (Scan-Checking $fx 'quick') 'renamed.mp4' 'renamed'
 Copy-Item (Join-Path $fx.src 'renamed.mp4') (Join-Path $fx.src 'twice.mp4')
-$e=Scan-Every $fx 30
+$e=Scan-Checking $fx 'quick'
 Still-Explicit $e 'renamed.mp4','twice.mp4' 'duplicated'
 foreach($name in 'renamed.mp4','twice.mp4'){
   $r=Copy-Ordinary $fx (At $e $name)
@@ -695,19 +695,106 @@ foreach($name in 'renamed.mp4','twice.mp4'){
 }
 Check ((Outside-Explicit $fx).Count -eq 0) 'duplicated: nothing lands outside the Explicit folder'
 Backup-Files $fx @(At $e 'renamed.mp4') $true
-$x=At (Scan-Every $fx 30) 'renamed.mp4'
-Check ($x.verified -and $x.category -eq 'Explicit' -and $x.target -match '\\Explicit\\' -and (Outside-Explicit $fx).Count -eq 0) "its restricted backup is under Explicit, and a sample 30 scan keeps it there [$($x.target)]"
+$x=At (Scan-Checking $fx 'quick') 'renamed.mp4'
+Check ($x.verified -and $x.category -eq 'Explicit' -and $x.target -match '\\Explicit\\' -and (Outside-Explicit $fx).Count -eq 0) "its restricted backup is under Explicit, and a quick check scan keeps it there [$($x.target)]"
 
-'# Unmarked and approved by the user: a coarser scan keeps that'
+'# Unmarked and approved by the user: a quicker check keeps that'
 $fx=New-Full; Copy-Item "$pictures\clip.mp4" $fx.src
 $null=Scan $fx; File-Explicit $fx 'clip.mp4'
-$x=At (Scan-Every $fx 30) 'clip.mp4'; $e=Unmark $fx $x
-Check ((At (Scan-Every $fx 30) 'clip.mp4').category -eq 'Review') 'unmarked: on Review after a sample 30 scan'
+$x=At (Scan-Checking $fx 'quick') 'clip.mp4'; $e=Unmark $fx $x
+Check ((At (Scan-Checking $fx 'quick') 'clip.mp4').category -eq 'Review') 'unmarked: on Review after a quick check scan'
 $null=Approve $fx (At (Scan $fx) 'clip.mp4') 'Videos'
-$x=At (Scan-Every $fx 30) 'clip.mp4'
-Check ($x.category -eq 'Videos' -and $x.manual -and !$x.withheld) "approved as Videos: stays Videos after a sample 30 scan [$($x.category) | manual=$($x.manual)]"
+$x=At (Scan-Checking $fx 'quick') 'clip.mp4'
+Check ($x.category -eq 'Videos' -and $x.manual -and !$x.withheld) "approved as Videos: stays Videos after a quick check scan [$($x.category) | manual=$($x.manual)]"
 $r=Copy-Ordinary $fx $x
 Check ((Err $r) -eq '') "approved: an ordinary backup takes it [$(Err $r)]"
+
+'# Stored video scores are used again'
+# The engine here has no models: a video is only judged when a stored score is used, else detection is off.
+function Stored($fx){ @(Sql $fx "SELECT hash||'|'||rules||'|'||level FROM desktop_checked") }
+function New-Bare($name){
+  $script:fx=New-Fx; $fx.engine=Engine $name 'none'; Copy-Item "$pictures\clip.mp4" $fx.src
+  $x=At (Scan $fx) 'clip.mp4'; $script:hash=$x.hash
+  Check ($x.reason -match 'Detection is off' -and (Stored $fx).Count -eq 0) "$name`: a check that could not run stores nothing [$($x.reason)]"
+}
+function Store($adult,$motorcycle,$rules,$level){ $null=Sql $fx "INSERT OR REPLACE INTO desktop_checked VALUES('$hash',$rules,$level,'$adult','$motorcycle',0)" }
+New-Bare 'stored-explicit'; Store '0.95' '0' 1 2
+$x=At (Scan $fx) 'clip.mp4'
+Check ($x.category -eq 'Explicit') "a stored explicit score files the video as Explicit [$($x.category) | $($x.reason)]"
+New-Bare 'stored-doubtful'; Store '0.5' '0' 1 2
+$x=At (Scan $fx) 'clip.mp4'
+Check ($x.category -eq 'Explicit') "a stored doubtful score keeps the video private, as a fresh one would [$($x.category) | $($x.reason)]"
+New-Bare 'stored-clean'; Store '0.01' '0' 1 2
+$x=At (Scan $fx) 'clip.mp4'
+Check ($x.category -eq 'Videos') "a stored clean score needs no models [$($x.category) | $($x.reason)]"
+Rename-Item (Join-Path $fx.src 'clip.mp4') 'passport.mp4'
+$x=At (Scan $fx) 'passport.mp4'
+Check ($x.category -eq 'Review' -and $x.reason -match 'Possible ID or contract') "the file name check still applies to a stored score [$($x.category) | $($x.reason)]"
+New-Bare 'stored-motorcycle'; Store '0' '0.9' 1 3
+$x=At (Scan $fx) 'clip.mp4'
+Check ($x.category -eq 'Motorcycles') "a thorough result serves a balanced scan [$($x.category) | $($x.reason)]"
+New-Bare 'stored-quicker'; Store '0.01' '0' 1 1
+foreach($check in 'balanced','thorough'){
+  $x=At (Scan-Checking $fx $check) 'clip.mp4'
+  Check ($x.reason -match 'Detection is off') "a quick result does not serve a $check scan [$($x.reason)]"
+}
+$x=At (Scan-Checking $fx 'quick') 'clip.mp4'
+Check ($x.category -eq 'Videos') "a quick result serves a quick scan [$($x.category) | $($x.reason)]"
+New-Bare 'stored-old-rules'; Store '0.01' '0' 0 3
+$x=At (Scan $fx) 'clip.mp4'
+Check ($x.reason -match 'Detection is off') "a result made by other rules is not used [$($x.reason)]"
+
+'# What a check stores'
+$fx=New-Full; Copy-Item "$pictures\clip.mp4" $fx.src
+$x=At (Scan-Checking $fx 'quick') 'clip.mp4'
+Check ((Stored $fx) -join ',' -eq "$($x.hash)|1|1") "a quick check is stored by the video's bytes [$(Stored $fx)]"
+foreach($step in @(@('balanced',2),@('thorough',3),@('quick',3),@('balanced',3))){
+  $null=Scan-Checking $fx $step[0]
+  Check ((Stored $fx) -join ',' -eq "$($x.hash)|1|$($step[1])") "after a $($step[0]) scan the stored level is $($step[1]) [$(Stored $fx)]"
+}
+$fx=New-Full; Copy-Item "$pictures\house.jpg" $fx.src
+$null=Scan $fx
+Check ((Stored $fx).Count -eq 0) 'nothing is stored for a photo'
+
+'# A deleted original that comes back just now is taken by the next scan at once'
+foreach($mode in 'quick','full'){
+  $fx=New-Full; $src=$fx.src; $path=Join-Path $src 'back.jpg'
+  Picture $path $(if($mode -eq 'quick'){61}else{62}); [IO.File]::WriteAllText("$src\n.txt",'x')
+  $bytes=[IO.File]::ReadAllBytes($path)
+  $e=Scan $fx
+  Backup-Files $fx @(At $e 'back.jpg') $false
+  $x=At (Scan $fx) 'back.jpg'; $x.alias='Trip.jpg'; $x.tags='beach'; $x.withheld=$true; $e=Send $fx $x
+  $copy=(At $e 'back.jpg').target
+  Delete $fx 'back.jpg'; $e=Scan $fx
+  Check ((At $e 'back.jpg').removed -and $copy) "$mode setup: Backup only, held, with an alias and tags"
+  [IO.File]::WriteAllBytes($path,$bytes) # written now, so it has not been at rest for 30 seconds
+  $again=$false
+  foreach($round in "$mode scan",'next full scan','second full scan','third full scan'){
+    $r=Req $fx 'scan' $(if($round -eq 'quick scan'){@{quick=$true}}else{@{}}); if(Err $r){throw "scan: $(Err $r)"}; $e=Entries $r
+    $here=@($e|Where-Object{(Split-Path $_.path -Leaf) -like 'back*'})
+    $x=$here|Select-Object -First 1
+    Check ($here.Count -eq 1 -and $x.path -eq $path -and !$x.removed) "$mode, $round`: one entry, the original, no ghost [$(@($here|ForEach-Object{Split-Path $_.path -Leaf}) -join ',')]"
+    Check ($x.withheld -and $x.alias -eq 'Trip.jpg' -and $x.tags -eq 'beach' -and $x.verified -and $x.target -eq $copy) "$mode, $round`: it has its hold, alias, tags and copy [withheld=$($x.withheld) alias=$($x.alias) tags=$($x.tags) verified=$($x.verified)]"
+    Check (Silent (Thumb $fx $x $false)) "$mode, $round`: no thumbnail"
+  }
+}
+
+'# Changed contents of a picture kept private'
+foreach($mode in 'quick','full'){
+  $fx=New-Full; $src=$fx.src
+  Picture "$src\edit.jpg" $(if($mode -eq 'quick'){63}else{66}); Picture "$src\swap.jpg" $(if($mode -eq 'quick'){64}else{67})
+  $e=Scan $fx
+  foreach($name in 'edit.jpg','swap.jpg'){ $e=Edit $fx (At $e $name) 'Explicit' }
+  Picture "$src\edit.jpg" $(if($mode -eq 'quick'){65}else{68})
+  $other=Join-Path (Split-Path $src) 'other.jpg'; Picture $other $(if($mode -eq 'quick'){69}else{70})
+  Remove-Item -LiteralPath "$src\swap.jpg"; Move-Item -LiteralPath $other "$src\swap.jpg"
+  foreach($name in 'edit.jpg','swap.jpg'){ [IO.File]::SetLastWriteTimeUtc("$src\$name",(Get-Date).ToUniversalTime().AddHours(-1)) }
+  $r=Req $fx 'scan' $(if($mode -eq 'quick'){@{quick=$true}}else{@{}}); if(Err $r){throw "scan: $(Err $r)"}; $e=Entries $r
+  $x=At $e 'edit.jpg'
+  Check ($x.category -eq 'Explicit' -and (Silent (Thumb $fx $x $false))) "$mode`: edited in place it stays Explicit, no ordinary thumbnail [$($x.category)]"
+  $x=At $e 'swap.jpg'
+  Check ($x.category -eq 'Review' -and (Silent (Thumb $fx $x $false)) -and (Silent (Thumb $fx $x $true))) "$mode`: another picture at that path waits in Review without a thumbnail [$($x.category)]"
+}
 }
 }
 finally{ Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }

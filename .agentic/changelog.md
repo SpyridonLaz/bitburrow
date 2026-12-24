@@ -2,6 +2,16 @@
 
 Newest first. One line per change.
 
+## 2026-12-24 (0.9.0, branch faster-video-checks)
+- Video checks are about 10 times faster: a clean 10-minute 720p video takes about 9 seconds instead of about 95. Coarse-to-fine search (`src/FrameSearch.cs`), a frame reader that stays open (`src/VideoFrames.cs`), and scores remembered by hash (`desktop_checked`), so an unchanged video is not checked again
+- Settings → **Video check speed** is now Quick / Balanced / Thorough (`video_check`; an old `video_step` of 1–4 becomes Thorough, anything else Balanced); sent to the engine as `check`
+- The minute check finds new, edited and deleted files, and also runs right after start; only those are scanned (`scan` with `quick`). Files changed in the last 30 seconds wait
+- Fixed: the minute check never ran while the window was minimised or in the tray (egui's clock stands still then)
+- Notification with **Show results** and **Back up** after changes were scanned (`src/Notice.cs`), and the same as a banner in the window
+- Double-click a file to open it
+- A file marked Explicit or held by hand stays so when it is edited; before, a scan judged it afresh
+- Fixed: a window that was minimised when closed to the tray came back tiny
+
 ## 2026-12-23 (branch scan-holds-and-settings)
 - New **Settings** page with one setting, **Video check speed**: seconds between the video frames a scan checks (1 to 30, default 5; it was fixed at 5). Saved in `desktop-prefs.json` as `video_step`, sent to the engine as `sample`
 - Fixed R-53: a file on hold keeps its hold (and tags, alias, collections) when it is renamed to a name another file had seconds before

@@ -134,6 +134,37 @@ pub enum View {
     Collections,
     Explicit,
 }
+#[derive(Debug, PartialEq, Eq)]
+pub enum Opening {
+    /// In the program Windows uses for this type.
+    Open,
+    /// Only select it in Explorer: opening it would run or install something.
+    Show,
+    Refuse(&'static str),
+}
+/// File types that Windows runs, installs or follows somewhere else instead of showing them.
+const RUNS: &[&str] = &[
+    "appinstaller", "application", "appref-ms", "appx", "appxbundle", "bat", "chm", "cmd", "com", "cpl", "diagcab", "dll", "exe", "gadget", "hta", "inf",
+    "jar", "jnlp", "js", "jse", "lnk", "msc", "msi", "msix", "msixbundle", "msp", "msu", "pif", "ps1", "psm1", "py", "pyw", "pyz", "pyzw", "rb", "reg", "scf", "scr", "sct", "sh",
+    "settingcontent-ms", "url", "vbe", "vbs", "vsto", "website", "ws", "wsf", "wsh", "xbap", "xll",
+];
+/// Opens a file with its default program, or lets the user pick one when there is none.
+pub fn open_with_windows(path: &str) -> bool {
+    use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
+    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+    let file = wide(path);
+    let run = |verb: &[u16]| unsafe {
+        let verb = if verb.is_empty() { std::ptr::null() } else { verb.as_ptr() };
+        ShellExecuteW(std::ptr::null_mut(), verb, file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) as isize
+    };
+    match run(&[]) {
+        31 => run(&wide("openas")) > 32, // no program for this type
+        code => code > 32,
+    }
+}
+pub fn show_in_explorer(path: &str) -> bool {
+    Command::new("explorer").raw_arg(format!("/select,\"{path}\"")).spawn().is_ok()
+}
 impl FileItem {
     pub fn private(&self) -> bool {
         self.category == "Explicit"
@@ -144,6 +175,18 @@ impl FileItem {
     /// Held only because the detection models are missing or can't be loaded.
     pub fn undetected(&self) -> bool {
         self.held() && self.reason.contains("Detection is off")
+    }
+    /// What a double-click does. `reveal`: the user switched Explicit previews on.
+    pub fn opening(&self, reveal: bool) -> Opening {
+        // Never the backup copy: a program that saves into it would break the archive.
+        if self.removed {
+            return Opening::Refuse("The original is gone. Use Restore to get it back, then open it.");
+        }
+        if self.private() && !reveal {
+            return Opening::Refuse("Switch on Explicit previews with the eye in File details first, then double-click to open.");
+        }
+        let ext = Path::new(&self.path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
+        if RUNS.contains(&ext.as_str()) { Opening::Show } else { Opening::Open }
     }
     pub fn restorable(&self) -> bool {
         self.verified && !self.target.is_empty()
@@ -676,10 +719,119 @@ pub fn exclusions(profiles: &[Profile], idx: usize) -> Vec<String> {
     }
     out
 }
-/// Files in `new` whose path is not in `old` (case-insensitive): what an automatic scan found.
-pub fn count_new(old: &[FileItem], new: &[FileItem]) -> usize {
-    let known: std::collections::HashSet<String> = old.iter().map(|f| f.path.to_lowercase()).collect();
-    new.iter().filter(|f| !known.contains(&f.path.to_lowercase())).count()
+/// Files that automatic scans found new or edited, until the user backs them up or dismisses them.
+/// Not kept after a restart: the files themselves stay listed.
+#[derive(Default)]
+pub struct Changes {
+    /// The burrow they belong to.
+    pub root: String,
+    /// Lower-case paths, with whether the file is new (else edited).
+    paths: BTreeMap<String, bool>,
+}
+/// How many of the changed files are where.
+#[derive(Default, Debug, PartialEq, Eq)]
+pub struct Tally {
+    pub new: usize,
+    pub edited: usize,
+    pub ready: usize,
+    pub review: usize,
+    pub explicit: usize,
+}
+impl Changes {
+    pub fn of(root: &str) -> Self {
+        Self { root: root.into(), ..Default::default() }
+    }
+    /// Adds what a scan changed from `old` to `now`. Returns whether that was anything still to back up or sort.
+    pub fn add(&mut self, old: &[FileItem], now: &[FileItem]) -> bool {
+        let known: std::collections::HashMap<String, &FileItem> = old.iter().map(|f| (f.path.to_lowercase(), f)).collect();
+        let here: std::collections::HashSet<String> = now.iter().map(|f| f.path.to_lowercase()).collect();
+        // A renamed or moved file is the same file, not a new one.
+        let left: std::collections::HashSet<(&str, &str)> = old
+            .iter()
+            .filter(|f| !f.identity.is_empty() && !here.contains(&f.path.to_lowercase()))
+            .map(|f| (f.identity.as_str(), f.hash.as_str()))
+            .collect();
+        let mut any = false;
+        for f in now.iter().filter(|f| pending(f)) {
+            let path = f.path.to_lowercase();
+            let new = match known.get(&path) {
+                Some(was) if was.hash == f.hash => continue,
+                Some(_) => false,
+                None if left.contains(&(f.identity.as_str(), f.hash.as_str())) => continue,
+                None => true,
+            };
+            any = true;
+            self.paths.entry(path).or_insert(new);
+        }
+        any
+    }
+    /// Forgets files that are backed up or no longer listed by now.
+    pub fn prune(&mut self, files: &[FileItem]) {
+        let open: std::collections::HashSet<String> =
+            files.iter().filter(|f| pending(f)).map(|f| f.path.to_lowercase()).collect();
+        self.paths.retain(|p, _| open.contains(p))
+    }
+    pub fn clear(&mut self) {
+        self.paths.clear()
+    }
+    /// The changed files an ordinary backup takes: never held, Explicit, standalone or deleted ones.
+    pub fn ready<'a>(&'a self, files: &'a [FileItem]) -> impl Iterator<Item = &'a FileItem> {
+        files.iter().filter(|f| pending(f) && !f.held() && !f.private() && f.group.is_empty() && self.paths.contains_key(&f.path.to_lowercase()))
+    }
+    pub fn tally(&self, files: &[FileItem]) -> Tally {
+        let mut t = Tally { ready: self.ready(files).count(), ..Default::default() };
+        for f in files {
+            let Some(new) = self.paths.get(&f.path.to_lowercase()) else { continue };
+            if *new { t.new += 1 } else { t.edited += 1 }
+            t.review += f.held() as usize;
+            t.explicit += f.private() as usize
+        }
+        t
+    }
+}
+/// Not backed up yet, and there to back up.
+fn pending(f: &FileItem) -> bool {
+    !f.verified && !f.removed
+}
+impl Tally {
+    /// For notifications: counts only. Anyone may see the screen, so no names and no word on Explicit files.
+    pub fn text(&self) -> String {
+        let mut found = Vec::new();
+        if self.new > 0 {
+            found.push(format!("{} new", num(self.new)))
+        }
+        if self.edited > 0 {
+            found.push(format!("{} edited", num(self.edited)))
+        }
+        let mut next = Vec::new();
+        if self.ready > 0 {
+            next.push(format!("{} ready to back up", num(self.ready)))
+        }
+        let attention = self.review + self.explicit;
+        if attention > 0 {
+            next.push(format!("{} {} your attention", num(attention), if attention == 1 { "needs" } else { "need" }))
+        }
+        // "3 new files." or "2 new, 1 edited."
+        let noun = match (self.new, self.edited) {
+            (1, 0) | (0, 1) => " file",
+            (_, 0) | (0, _) => " files",
+            _ => "",
+        };
+        let mut text = format!("{}{noun}.", found.join(", "));
+        if !next.is_empty() {
+            text += &format!(" {}.", next.join(", "))
+        }
+        text
+    }
+}
+/// The result of a backup started from a notification, again without names.
+pub fn backup_note(r: &Value) -> String {
+    let n = |k: &str| r[k].as_u64().unwrap_or(0) as usize;
+    let mut text = format!("{} {} backed up.", num(n("copied")), if n("copied") == 1 { "file" } else { "files" });
+    if report_failed(r) {
+        text += " Some files were left out. Open BitBurrow to see why."
+    }
+    text
 }
 /// Whether `path` is `folder` itself or lies below it (case-insensitive, trailing slashes ignored).
 pub fn same_or_under(path: &str, folder: &str) -> bool {
@@ -687,38 +839,54 @@ pub fn same_or_under(path: &str, folder: &str) -> bool {
     let f = folder.trim_end_matches('\\').to_lowercase();
     !f.is_empty() && (p == f || p.starts_with(&format!("{f}\\")))
 }
-/// Seconds of video between two checked frames: what the Settings slider allows, and the default.
-/// The engine has the same default and upper limit (`Sample` in Engine.cs).
-pub const VIDEO_STEP: std::ops::RangeInclusive<u32> = 1..=30;
-pub const VIDEO_STEP_DEFAULT: u32 = 5;
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(default)]
+/// How many frames of a video a scan checks (`Level` in Engine.cs).
+#[derive(Clone, Copy, Default, PartialEq, Eq, Debug, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VideoCheck {
+    Quick,
+    #[default]
+    Balanced,
+    Thorough,
+}
+impl VideoCheck {
+    pub const ALL: [Self; 3] = [Self::Quick, Self::Balanced, Self::Thorough];
+    /// The name in the settings file and in requests to the engine.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Quick => "quick",
+            Self::Balanced => "balanced",
+            Self::Thorough => "thorough",
+        }
+    }
+}
+#[derive(Clone, Default, Serialize, Deserialize)]
+#[serde(from = "Value")]
 pub struct Prefs {
     /// What closing the window does: "" asks, "quit" exits, "tray" keeps running in the tray.
     pub on_close: String,
-    /// A scan checks one frame of a video every this many seconds.
-    #[serde(deserialize_with = "step_or_default")]
-    pub video_step: u32,
+    pub video_check: VideoCheck,
 }
-/// A value that isn't a whole number counts as the default, so it can't take the other settings with it.
-fn step_or_default<'de, D: serde::Deserializer<'de>>(d: D) -> Result<u32, D::Error> {
-    let value = serde_json::Value::deserialize(d)?;
-    Ok(value.as_u64().and_then(|n| u32::try_from(n).ok()).unwrap_or(VIDEO_STEP_DEFAULT))
-}
-impl Default for Prefs {
-    fn default() -> Self {
-        Self { on_close: String::new(), video_step: VIDEO_STEP_DEFAULT }
+/// Field by field, so one bad value can't take the other settings with it.
+impl From<Value> for Prefs {
+    fn from(v: Value) -> Self {
+        let video_check = match v["video_check"].as_str() {
+            Some(s) => VideoCheck::ALL.into_iter().find(|c| c.key() == s).unwrap_or_default(),
+            // Up to 0.8.0: seconds between two frames. Less than the default 5 asked for more care.
+            None if matches!(v["video_step"].as_u64(), Some(1..=4)) => VideoCheck::Thorough,
+            None => VideoCheck::default(),
+        };
+        Self { on_close: v["on_close"].as_str().unwrap_or_default().into(), video_check }
     }
 }
-impl Prefs {
-    /// `video_step` within the allowed range, whatever the file or a default says.
-    pub fn video_step(&self) -> u32 {
-        self.video_step.clamp(*VIDEO_STEP.start(), *VIDEO_STEP.end())
-    }
-}
-/// Frames a scan checks in a video of `seconds`, one every `step` seconds and at least one.
-pub fn frames_checked(seconds: u32, step: u32) -> u32 {
-    seconds.div_ceil(step.max(1)).max(1)
+/// Frames a scan checks in a clean video of `seconds`, as `Frames` in src/FrameSearch.cs has it.
+pub fn frames_checked(seconds: u32, check: VideoCheck) -> u32 {
+    let full = seconds.div_ceil(5).max(1);
+    let most = match check {
+        VideoCheck::Quick => 12.,
+        VideoCheck::Balanced => 25.,
+        VideoCheck::Thorough => return full,
+    };
+    full.min((most * (f64::from(seconds) / 600.).powf(0.35)).ceil().max(1.) as u32)
 }
 fn prefs_path() -> Option<PathBuf> {
     config().map(|c| c.with_file_name("desktop-prefs.json"))
@@ -1007,17 +1175,161 @@ mod tests {
         assert!(exclusions(&p, 0).is_empty());
         assert_eq!(exclusions(&p, 5), vec!["C:\\A", "C:\\S"]);
     }
-    #[test]
-    fn count_new_counts_paths_missing_from_old_case_insensitively() {
-        let old = vec![fi("C:\\x\\a.txt"), fi("C:\\x\\b.txt")];
-        let new = vec![fi("c:\\X\\A.TXT"), fi("C:\\x\\b.txt"), fi("C:\\x\\c.txt")];
-        assert_eq!(count_new(&old, &new), 1);
+    /// A file as a scan lists it: not backed up, on disk, with `identity` and `hash`.
+    fn seen(path: &str, identity: &str, hash: &str) -> FileItem {
+        FileItem { identity: identity.into(), hash: hash.into(), ..fi(path) }
+    }
+    fn added(old: &[FileItem], now: &[FileItem]) -> (bool, Changes) {
+        let mut c = Changes::of("D:\\burrow");
+        let any = c.add(old, now);
+        (any, c)
     }
     #[test]
-    fn count_new_handles_empty_lists_and_removals() {
-        assert_eq!(count_new(&[], &[fi("a"), fi("b")]), 2);
-        assert_eq!(count_new(&[fi("a")], &[]), 0);
-        assert_eq!(count_new(&[fi("a"), fi("b")], &[fi("a")]), 0);
+    fn changes_add_counts_a_new_file() {
+        let now = [seen("C:\\x\\a.txt", "1", "h1")];
+        let (any, c) = added(&[], &now);
+        assert!(any);
+        assert_eq!(c.tally(&now), Tally { new: 1, ready: 1, ..Default::default() });
+    }
+    #[test]
+    fn changes_add_counts_a_different_hash_as_edited() {
+        let now = [seen("C:\\x\\a.txt", "1", "h2")];
+        let (any, c) = added(&[seen("C:\\x\\a.txt", "1", "h1")], &now);
+        assert!(any);
+        assert_eq!(c.tally(&now), Tally { edited: 1, ready: 1, ..Default::default() });
+    }
+    #[test]
+    fn changes_add_ignores_an_unchanged_file_whatever_the_case_of_its_path() {
+        let (any, c) = added(&[seen("C:\\x\\a.txt", "1", "h1")], &[seen("c:\\X\\A.TXT", "1", "h1")]);
+        assert!(!any);
+        assert_eq!(c.tally(&[seen("C:\\x\\a.txt", "1", "h1")]), Tally::default());
+    }
+    #[test]
+    fn changes_add_never_takes_backed_up_or_removed_files() {
+        let backed_up = FileItem { verified: true, ..seen("C:\\x\\a.txt", "1", "h1") };
+        let deleted = FileItem { removed: true, ..seen("C:\\x\\b.txt", "2", "h2") };
+        assert!(!added(&[], &[backed_up, deleted]).0);
+    }
+    #[test]
+    fn changes_add_does_not_count_a_rename_as_new() {
+        assert!(!added(&[seen("C:\\x\\a.txt", "1", "h1")], &[seen("C:\\x\\sub\\b.txt", "1", "h1")]).0);
+    }
+    #[test]
+    fn changes_add_counts_a_copy_beside_its_original_as_new() {
+        let old = [seen("C:\\x\\a.txt", "1", "h1")];
+        let now = [seen("C:\\x\\a.txt", "1", "h1"), seen("C:\\x\\b.txt", "2", "h1")];
+        assert_eq!(added(&old, &now).1.tally(&now).new, 1);
+    }
+    #[test]
+    fn changes_add_counts_a_renamed_and_edited_file_as_new() {
+        assert!(added(&[seen("C:\\x\\a.txt", "1", "h1")], &[seen("C:\\x\\b.txt", "1", "h2")]).0);
+    }
+    #[test]
+    fn changes_add_does_not_match_renames_without_an_identity() {
+        assert!(added(&[seen("C:\\x\\a.txt", "", "h1")], &[seen("C:\\x\\b.txt", "", "h1")]).0);
+    }
+    #[test]
+    fn changes_add_accumulates_and_a_new_file_stays_new_when_edited_again() {
+        let first = vec![seen("C:\\x\\a.txt", "1", "h1")];
+        let second = vec![seen("C:\\x\\a.txt", "1", "h2"), seen("C:\\x\\b.txt", "2", "h3")];
+        let (_, mut c) = added(&[], &first);
+        assert!(c.add(&first, &second));
+        assert_eq!(c.tally(&second), Tally { new: 2, ready: 2, ..Default::default() });
+    }
+    #[test]
+    fn changes_add_of_nothing_keeps_earlier_changes() {
+        let now = [seen("C:\\x\\a.txt", "1", "h1")];
+        let (_, mut c) = added(&[], &now);
+        assert!(!c.add(&now, &now));
+        assert_eq!(c.tally(&now).new, 1);
+    }
+    #[test]
+    fn changes_prune_forgets_backed_up_removed_and_unlisted_files() {
+        let now = vec![seen("C:\\x\\a", "1", "1"), seen("C:\\x\\b", "2", "2"), seen("C:\\x\\c", "3", "3"), seen("C:\\x\\d", "4", "4")];
+        let (_, mut c) = added(&[], &now);
+        let mut later = now.clone();
+        later[0].verified = true;
+        later[1].removed = true;
+        later.remove(2);
+        c.prune(&later);
+        // Listed again as before: only the file that stayed pending is still remembered.
+        assert_eq!(c.tally(&now).new, 1);
+        assert_eq!(c.ready(&now).map(|f| f.path.as_str()).collect::<Vec<_>>(), vec!["C:\\x\\d"]);
+    }
+    #[test]
+    fn changes_clear_forgets_everything() {
+        let now = [seen("C:\\x\\a", "1", "1")];
+        let (_, mut c) = added(&[], &now);
+        c.clear();
+        assert_eq!(c.tally(&now), Tally::default());
+        assert_eq!(c.root, "D:\\burrow");
+    }
+    #[test]
+    fn changes_ready_leaves_out_held_explicit_and_standalone_files() {
+        let now = [
+            seen("C:\\x\\plain", "1", "1"),
+            FileItem { category: "Review".into(), ..seen("C:\\x\\held", "2", "2") },
+            FileItem { category: "Explicit".into(), ..seen("C:\\x\\private", "3", "3") },
+            FileItem { group: "g".into(), ..seen("C:\\x\\standalone", "4", "4") },
+        ];
+        let (_, c) = added(&[], &now);
+        assert_eq!(c.ready(&now).map(|f| f.path.as_str()).collect::<Vec<_>>(), vec!["C:\\x\\plain"]);
+        assert_eq!(c.tally(&now), Tally { new: 4, edited: 0, ready: 1, review: 1, explicit: 1 });
+    }
+    #[test]
+    fn changes_ready_takes_only_changed_files() {
+        let old = [seen("C:\\x\\old", "1", "1")];
+        let now = [seen("C:\\x\\old", "1", "1"), seen("C:\\x\\new", "2", "2")];
+        let (_, c) = added(&old, &now);
+        assert_eq!(c.ready(&now).map(|f| f.path.as_str()).collect::<Vec<_>>(), vec!["C:\\x\\new"]);
+    }
+    fn tally(new: usize, edited: usize, ready: usize, review: usize, explicit: usize) -> String {
+        Tally { new, edited, ready, review, explicit }.text()
+    }
+    #[test]
+    fn tally_text_is_singular_for_one_file() {
+        assert_eq!(tally(1, 0, 1, 0, 0), "1 new file. 1 ready to back up.");
+        assert_eq!(tally(0, 1, 0, 1, 0), "1 edited file. 1 needs your attention.");
+    }
+    #[test]
+    fn tally_text_lists_new_edited_ready_and_attention() {
+        assert_eq!(tally(2, 1, 2, 1, 0), "2 new, 1 edited. 2 ready to back up, 1 needs your attention.");
+    }
+    #[test]
+    fn tally_text_names_the_noun_only_for_a_single_kind() {
+        assert_eq!(tally(0, 2, 0, 0, 0), "2 edited files.");
+        assert_eq!(tally(1, 1, 0, 0, 0), "1 new, 1 edited.");
+    }
+    #[test]
+    fn tally_text_folds_explicit_into_attention_without_naming_it() {
+        let text = tally(3, 0, 0, 1, 2);
+        assert_eq!(text, "3 new files. 3 need your attention.");
+        assert!(!text.to_lowercase().contains("explicit"));
+    }
+    #[test]
+    fn tally_text_of_standalone_only_changes_has_no_next_step() {
+        assert_eq!(tally(2, 0, 0, 0, 0), "2 new files.");
+    }
+    #[test]
+    fn tally_text_groups_large_numbers() {
+        let n = num(1234567);
+        assert_eq!(tally(1234567, 0, 1234567, 0, 0), format!("{n} new files. {n} ready to back up."));
+    }
+    #[test]
+    fn backup_note_counts_copied_files() {
+        for (copied, text) in [(0, "0 files backed up."), (1, "1 file backed up."), (2, "2 files backed up.")] {
+            assert_eq!(backup_note(&serde_json::json!({"copied":copied,"failedCount":0,"stopped":""})), text);
+        }
+        assert_eq!(backup_note(&Value::Null), "0 files backed up.");
+    }
+    #[test]
+    fn backup_note_says_when_files_were_left_out_without_naming_them() {
+        for r in [
+            serde_json::json!({"copied":1,"failedCount":2,"stopped":"","failed":[{"path":"C:\\secret.jpg"}]}),
+            serde_json::json!({"copied":1,"failedCount":0,"stopped":"The drive is full."}),
+        ] {
+            assert_eq!(backup_note(&r), "1 file backed up. Some files were left out. Open BitBurrow to see why.");
+        }
     }
     #[test]
     fn same_or_under_matches_folder_itself_and_descendants() {
@@ -1055,58 +1367,89 @@ mod tests {
         let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
         assert_eq!(q.on_close, "tray");
     }
-    #[test]
-    fn prefs_video_step_defaults_to_five() {
-        assert_eq!(Prefs::default().video_step, 5);
-        assert_eq!(Prefs::default().video_step(), 5);
+    fn prefs(json: &str) -> Prefs {
+        serde_json::from_str(json).unwrap_or_else(|e| panic!("{json}: {e}"))
     }
     #[test]
-    fn prefs_file_without_video_step_loads_as_five_and_keeps_on_close() {
-        for json in ["{}", r#"{"on_close":"quit"}"#] {
-            let p: Prefs = serde_json::from_str(json).unwrap();
-            assert_eq!(p.video_step(), 5, "{json}");
-        }
-        let p: Prefs = serde_json::from_str(r#"{"on_close":"quit"}"#).unwrap();
-        assert_eq!(p.on_close, "quit");
+    fn prefs_video_check_defaults_to_balanced() {
+        assert_eq!(Prefs::default().video_check, VideoCheck::Balanced);
+        assert_eq!(prefs("{}").video_check, VideoCheck::Balanced);
+        assert_eq!(prefs(r#"{"on_close":"quit"}"#).video_check, VideoCheck::Balanced);
     }
     #[test]
-    fn prefs_round_trip_keeps_video_step() {
-        let p = Prefs { video_step: 12, ..Default::default() };
-        let q: Prefs = serde_json::from_str(&serde_json::to_string(&p).unwrap()).unwrap();
-        assert_eq!(q.video_step(), 12);
-    }
-    #[test]
-    fn prefs_bad_video_step_loads_as_five_and_keeps_on_close() {
-        for bad in ["-1", "5.5", "\"5\"", "null", "4294967296", "18446744073709551616", "1e30", "true", "[]", "{}"] {
-            let json = format!(r#"{{"on_close":"tray","video_step":{bad}}}"#);
-            let p: Prefs = serde_json::from_str(&json).unwrap_or_else(|e| panic!("{bad}: {e}"));
-            assert_eq!(p.video_step, 5, "{bad}");
-            assert_eq!(p.on_close, "tray", "{bad}");
+    fn prefs_round_trip_keeps_every_video_check_in_lower_case() {
+        for (check, name) in VideoCheck::ALL.into_iter().zip(["quick", "balanced", "thorough"]) {
+            assert_eq!(check.key(), name);
+            let json = serde_json::to_string(&Prefs { on_close: "tray".into(), video_check: check }).unwrap();
+            assert!(json.contains(&format!(r#""video_check":"{name}""#)), "{json}");
+            assert!(!json.contains("video_step"), "{json}");
+            let q = prefs(&json);
+            assert_eq!((q.video_check, q.on_close.as_str()), (check, "tray"));
         }
     }
     #[test]
-    fn video_step_is_clamped_to_one_through_thirty() {
-        for (stored, used) in [(0, 1), (1, 1), (30, 30), (31, 30), (u32::MAX, 30)] {
-            let p = Prefs { video_step: stored, ..Default::default() };
-            assert_eq!(p.video_step(), used, "{stored}");
+    fn prefs_old_step_below_five_becomes_thorough() {
+        for step in 1..=4 {
+            assert_eq!(prefs(&format!(r#"{{"video_step":{step}}}"#)).video_check, VideoCheck::Thorough, "{step}");
         }
     }
     #[test]
-    fn frames_checked_rounds_up_to_the_next_frame() {
-        for (seconds, step, frames) in [(5, 5, 1), (6, 5, 2), (60, 5, 12), (60, 1, 60), (60, 30, 2), (3600, 7, 515)] {
-            assert_eq!(frames_checked(seconds, step), frames, "{seconds}s every {step}s");
+    fn prefs_other_or_bad_old_step_becomes_balanced_and_keeps_on_close() {
+        for bad in ["0", "5", "30", "-1", "2.5", "\"2\"", "null", "18446744073709551616", "true", "[]", "{}"] {
+            let p = prefs(&format!(r#"{{"on_close":"tray","video_step":{bad}}}"#));
+            assert_eq!((p.video_check, p.on_close.as_str()), (VideoCheck::Balanced, "tray"), "{bad}");
         }
     }
     #[test]
-    fn frames_checked_is_at_least_one() {
-        assert_eq!(frames_checked(0, 5), 1);
-        assert_eq!(frames_checked(1, 30), 1);
+    fn prefs_chosen_video_check_wins_over_an_old_step() {
+        assert_eq!(prefs(r#"{"video_check":"quick","video_step":1}"#).video_check, VideoCheck::Quick);
+        assert_eq!(prefs(r#"{"video_check":"sometimes","video_step":1}"#).video_check, VideoCheck::Balanced);
     }
     #[test]
-    fn frames_checked_survives_zero_step_and_huge_values() {
-        assert_eq!(frames_checked(10, 0), 10);
-        assert_eq!(frames_checked(u32::MAX, 1), u32::MAX);
-        assert_eq!(frames_checked(u32::MAX, u32::MAX), 1);
+    fn prefs_bad_video_check_becomes_balanced_and_keeps_on_close() {
+        for bad in ["\"QUICK\"", "\"\"", "3", "null", "true", "[]", "{}"] {
+            let p = prefs(&format!(r#"{{"on_close":"tray","video_check":{bad}}}"#));
+            assert_eq!((p.video_check, p.on_close.as_str()), (VideoCheck::Balanced, "tray"), "{bad}");
+        }
+    }
+    #[test]
+    fn prefs_bad_on_close_keeps_video_check() {
+        for bad in ["3", "null", "true", "[]", "{}"] {
+            let p = prefs(&format!(r#"{{"on_close":{bad},"video_check":"thorough"}}"#));
+            assert_eq!((p.on_close.as_str(), p.video_check), ("", VideoCheck::Thorough), "{bad}");
+        }
+    }
+    #[test]
+    fn prefs_of_valid_json_that_is_no_object_are_the_defaults() {
+        for json in ["[]", "5", "null", "\"tray\""] {
+            let p = prefs(json);
+            assert_eq!((p.on_close.as_str(), p.video_check), ("", VideoCheck::Balanced), "{json}");
+        }
+    }
+    /// The same table is in tests/Tests.cs for `FrameSearch.Frames`; the two have to agree.
+    #[test]
+    fn frames_checked_matches_the_engine() {
+        for (seconds, quick, balanced, thorough) in [
+            (0, 1, 1, 1),
+            (1, 1, 1, 1),
+            (5, 1, 1, 1),
+            (6, 2, 2, 2),
+            (60, 6, 12, 12),
+            (600, 12, 25, 120),
+            (1800, 18, 37, 360),
+            (3600, 23, 47, 720),
+            (7200, 29, 60, 1440),
+            (86400, 69, 143, 17280),
+        ] {
+            let got = VideoCheck::ALL.map(|c| frames_checked(seconds, c));
+            assert_eq!(got, [quick, balanced, thorough], "{seconds}s");
+        }
+    }
+    #[test]
+    fn frames_checked_survives_huge_values() {
+        assert_eq!(frames_checked(u32::MAX, VideoCheck::Thorough), 858_993_459);
+        assert!(frames_checked(u32::MAX, VideoCheck::Quick) < frames_checked(u32::MAX, VideoCheck::Balanced));
+        assert!(frames_checked(u32::MAX, VideoCheck::Balanced) < frames_checked(u32::MAX, VideoCheck::Thorough));
     }
     fn backed(verified: bool, target: &str) -> FileItem {
         FileItem { verified, target: target.into(), ..Default::default() }
@@ -1207,5 +1550,59 @@ mod tests {
             let f = reasoned(category, "Scan incomplete \u{2022} Detection is off: model files missing");
             assert!(!f.undetected(), "{category}");
         }
+    }
+
+    // --- What a double-click does.
+    fn clicked(path: &str, category: &str) -> FileItem {
+        FileItem { path: path.into(), category: category.into(), ..Default::default() }
+    }
+    #[test]
+    fn double_click_opens_ordinary_files() {
+        for path in ["C:\\a\\photo.jpg", "C:\\a\\clip.MP4", "C:\\a\\letter.pdf", "C:\\a\\notes", "C:\\a\\setup.exe.txt", "C:\\a.exe\\notes"] {
+            assert_eq!(clicked(path, "Generic").opening(false), Opening::Open, "{path}");
+        }
+    }
+    #[test]
+    fn double_click_only_shows_programs_and_scripts_in_any_letter_case() {
+        for ext in ["exe", "msi", "bat", "cmd", "ps1", "lnk", "js", "py", "vbs", "jar", "reg", "scr", "url", "msix", "settingcontent-ms",
+            "diagcab", "jnlp", "msu", "pyz", "pyzw", "sct", "vsto", "website", "xbap", "xll"] {
+            for ext in [ext.to_string(), ext.to_uppercase()] {
+                assert_eq!(clicked(&format!("C:\\a\\x.{ext}"), "Software").opening(false), Opening::Show, "{ext}");
+            }
+        }
+    }
+    #[test]
+    fn double_click_goes_by_the_real_file_name_not_the_alias() {
+        let mut file = clicked("C:\\a\\tool.exe", "Software");
+        file.alias = "holiday.jpg".into();
+        assert_eq!(file.opening(false), Opening::Show);
+    }
+    #[test]
+    fn double_click_opens_a_file_held_for_review() {
+        let mut file = clicked("C:\\a\\scan.jpg", "Images");
+        file.category = "Review".into();
+        file.reason = "Possible ID or contract".into();
+        assert!(file.held());
+        assert_eq!(file.opening(false), Opening::Open);
+    }
+    #[test]
+    fn double_click_never_opens_a_removed_file() {
+        for (path, category) in [("C:\\a\\photo.jpg", "Images"), ("C:\\a\\tool.exe", "Software"), ("C:\\a\\x.mp4", "Explicit")] {
+            let mut file = clicked(path, category);
+            file.removed = true;
+            file.verified = true;
+            file.target = "E:\\.bitburrow\\Backup\\copy".into();
+            for reveal in [false, true] {
+                assert!(matches!(file.opening(reveal), Opening::Refuse(why) if why.contains("Restore")), "{path}");
+            }
+        }
+    }
+    #[test]
+    fn double_click_needs_previews_on_for_an_explicit_file() {
+        let file = clicked("C:\\a\\secretname.mp4", "Explicit");
+        let Opening::Refuse(why) = file.opening(false) else { panic!("opened") };
+        assert!(why.contains("Explicit previews") && !why.contains("secretname"), "{why}");
+        assert_eq!(file.opening(true), Opening::Open);
+        assert_eq!(clicked("C:\\a\\x.exe", "Explicit").opening(true), Opening::Show);
     }
 }

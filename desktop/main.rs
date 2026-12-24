@@ -7,7 +7,11 @@ use base64::Engine as _;
 use eframe::egui::*;
 use model::*;
 use serde_json::{Value, json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+    time::{Duration, Instant},
+};
 
 const NAVY: Color32 = Color32::from_rgb(17, 43, 59);
 const TEAL: Color32 = Color32::from_rgb(0, 111, 97);
@@ -88,12 +92,20 @@ struct Desktop {
     retiring: Option<String>,
     /// The once-a-minute check for new files; runs beside `task`, never blocking the UI.
     probe: Option<Task>,
-    /// When that check last started (egui time, seconds).
-    probed_at: f64,
-    /// New files the last check reported, so the same unreadable files don't rescan every minute.
-    probe_seen: u64,
-    /// The running scan was started by the watcher or the minute check, not by the user.
+    /// When that check last started; none yet means now. Not egui's time: that stands still while the window is hidden.
+    probed_at: Option<Instant>,
+    /// What the last check found, so the same unreadable files don't rescan every minute.
+    probe_seen: String,
+    /// The watcher saw something happen since the last check.
+    activity: bool,
+    /// The running scan was started by the minute check, not by the user.
     auto_scan: bool,
+    /// What automatic scans found; shown as a banner and in a Windows notification.
+    changes: Changes,
+    /// "Back up" was pressed for those files; starts as soon as nothing else is going on.
+    backup_changes: bool,
+    /// The running backup was started that way, so its result is reported there too.
+    noted_backup: bool,
     /// Last source-cleanup check or result from the engine.
     clean: Value,
     /// "I understand" box in the Delete source files dialog.
@@ -138,7 +150,13 @@ impl Desktop {
     fn load(&mut self, ctx: &Context) {
         self.watch = None;
         self.probe = None;
-        self.probe_seen = 0;
+        self.probe_seen.clear();
+        self.activity = false;
+        self.backup_changes = false;
+        self.noted_backup = false;
+        if self.changes.root != self.profile().root {
+            self.changes = Changes::of(&self.profile().root)
+        }
         self.dirty = false;
         self.open_review = false;
         self.review_banner = false;
@@ -165,7 +183,7 @@ impl Desktop {
         }
         v["sources"] = json!(self.profile().sources);
         v["exclude"] = json!(exclusions(&self.profiles, self.idx));
-        v["sample"] = json!(self.prefs.video_step());
+        v["check"] = json!(self.prefs.video_check.key());
         self.task = Some(engine(v, ctx.clone()));
         ctx.request_repaint()
     }
@@ -249,6 +267,32 @@ impl Desktop {
         self.auto_scan = false;
         self.launch(ctx, json!({"cmd":"scan","drop":drop}))
     }
+    /// Scans only what changed; the user's own Scan reads everything again.
+    fn quick_scan(&mut self, ctx: &Context) {
+        self.dirty = false;
+        self.launch(ctx, json!({"cmd":"scan","quick":true}));
+        self.auto_scan = true
+    }
+    /// The user isn't looking at the window.
+    fn away(&self, ctx: &Context) -> bool {
+        self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true))
+    }
+    /// Backs up the changed files that are ready, as the ordinary backup would.
+    fn submit_changes(&mut self, ctx: &Context) {
+        self.backup_changes = false;
+        let entries: Vec<_> = self
+            .changes
+            .ready(&self.files)
+            .map(|f| json!({"path":f.path,"hash":f.hash,"placement":f.output(View::Folders, "General")}))
+            .collect();
+        if entries.is_empty() {
+            self.status = "The changed files are already backed up, or wait in Review.".into();
+            return;
+        }
+        self.report = Value::Null;
+        self.launch(ctx, json!({"cmd":"copy","files":entries,"destination":"","restricted":false}));
+        self.noted_backup = true
+    }
     fn watch_request(&self) -> Value {
         json!({"cmd":"watch","root":self.profile().root,"sources":self.profile().sources,
             "exclude":exclusions(&self.profiles, self.idx)})
@@ -272,6 +316,10 @@ impl Desktop {
             let _ = w.tx.send("tray on".into());
         }
         self.hidden = true;
+        // Windows forgets that a hidden window was minimised, and would bring it back tiny.
+        if ctx.input(|i| i.viewport().minimized == Some(true)) {
+            ctx.send_viewport_cmd(ViewportCommand::Minimized(false))
+        }
         ctx.send_viewport_cmd(ViewportCommand::Visible(false));
     }
     fn show_window(&mut self, ctx: &Context) {
@@ -314,12 +362,14 @@ impl Desktop {
         if let Some(t) = &self.watch {
             while let Ok(event) = t.rx.try_recv() {
                 match event["kind"].as_str() {
-                    Some("changed") => self.dirty = true,
+                    Some("changed") => self.activity = true,
                     Some("review") => {
                         self.open_review = true;
                         show = true
                     }
-                    Some("show") => show = true,
+                    // The banner with the results is on every page.
+                    Some("show" | "results") => show = true,
+                    Some("backup") => self.backup_changes = true,
                     Some("quit") => quit = true,
                     Some("exit") => {
                         self.watch = None;
@@ -340,9 +390,9 @@ impl Desktop {
         if show {
             self.show_window(ctx)
         }
-        // Check the sources for new files once a minute, in the window or from the tray.
-        let now = ctx.input(|i| i.time);
-        ctx.request_repaint_after(std::time::Duration::from_secs(if self.offline { 5 } else { 60 }));
+        // Check the sources for changed files once a minute, in the window or from the tray.
+        let left = self.probed_at.map_or(Duration::ZERO, |at| Duration::from_secs(60).saturating_sub(at.elapsed()));
+        ctx.request_repaint_after(if self.offline { Duration::from_secs(5) } else { left.max(Duration::from_secs(1)) });
         if self.task.is_some() || self.builder.is_some() || !self.dialog.is_empty() {
             return;
         }
@@ -358,13 +408,14 @@ impl Desktop {
             self.open_review = false;
             self.review_banner = true;
         }
-        if self.dirty {
-            self.scan(ctx);
-            self.auto_scan = true;
-        } else if self.probe.is_none() && now - self.probed_at >= 60. && !self.profile().root.is_empty() {
-            self.probed_at = now;
+        if self.backup_changes {
+            self.submit_changes(ctx)
+        } else if self.dirty {
+            self.quick_scan(ctx)
+        } else if self.probe.is_none() && left.is_zero() && !self.profile().root.is_empty() {
+            self.probed_at = Some(Instant::now());
             let request = json!({"cmd":"probe","root":self.profile().root,"sources":self.profile().sources,
-                "exclude":exclusions(&self.profiles, self.idx)});
+                "exclude":exclusions(&self.profiles, self.idx),"retry":std::mem::take(&mut self.activity)});
             self.probe = Some(engine(request, ctx.clone()));
         }
     }
@@ -537,8 +588,16 @@ impl Desktop {
             };
             return;
         }
+        let noted = t.cmd == "copy" && std::mem::take(&mut self.noted_backup);
+        if noted && self.away(ctx) && let Some(w) = &self.watch {
+            let text = if t.error.is_empty() { backup_note(&self.report) } else { "The backup stopped. Open BitBurrow to see why.".into() };
+            let _ = w.tx.send(format!("say {text}"));
+        }
         if !t.error.is_empty() {
-            self.auto_scan = false;
+            // A failed automatic scan is tried again at the next check, one the user cancelled is not.
+            if std::mem::take(&mut self.auto_scan) && !t.error.starts_with("Cancelled") {
+                self.probe_seen.clear()
+            }
             self.status = t.error;
             self.picked.clear();
             if t.cmd == "edit" {
@@ -603,12 +662,10 @@ impl Desktop {
                 .filter_map(|p| p.as_str().map(String::from))
                 .collect();
         }
-        let fresh = if t.cmd == "scan" && std::mem::take(&mut self.auto_scan) {
-            count_new(&self.files, &t.result)
-        } else {
-            0
-        };
+        let auto = t.cmd == "scan" && std::mem::take(&mut self.auto_scan);
+        let fresh = auto && self.changes.add(&self.files, &t.result);
         self.files = t.result;
+        self.changes.prune(&self.files);
         self.folders = t.folders;
         self.choices = choices(&self.files, &self.folders);
         let old_held = self.profile().held;
@@ -618,7 +675,8 @@ impl Desktop {
             || t.cmd == "load" && !self.files.is_empty()
         {
             self.ensure_watch(ctx);
-            if self.profile().held > old_held
+            if !auto
+                && self.profile().held > old_held
                 && let Some(w) = &self.watch
             {
                 let _ = w.tx.send("notify".into());
@@ -638,22 +696,18 @@ impl Desktop {
                 self.selected.insert(i);
             }
         }
-        if fresh > 0 {
-            // A balloon only when the user isn't looking at the window already.
-            let away = self.hidden || !ctx.input(|i| i.viewport().focused.unwrap_or(true));
-            if away && let Some(w) = &self.watch {
-                let _ = w.tx.send(format!("found {fresh}"));
-            }
+        // In front, the banner says the same.
+        if fresh && self.away(ctx) && let Some(w) = &self.watch {
+            let tally = self.changes.tally(&self.files);
+            let _ = w.tx.send(format!("{} {}", if tally.ready > 0 { "ready" } else { "changes" }, tally.text()));
         }
         if t.cmd == "restore" && t.request["destination"] == "" {
             // The files are back in their sources: scan so they are listed as originals again.
             self.dirty = true
         }
         self.status = match t.cmd.as_str() {
-            "scan" if fresh > 0 => format!(
-                "{} new file{} found    ·    {} files    ·    {} on hold",
-                num(fresh),
-                if fresh == 1 { "" } else { "s" },
+            "scan" if auto => format!(
+                "Changes scanned    ·    {} files    ·    {} on hold",
                 num(self.files.len()),
                 self.profile().held
             ),
@@ -672,22 +726,20 @@ impl Desktop {
             _ => std::mem::take(&mut self.status),
         };
     }
-    /// The minute check came back: rescan (which classifies and lists the files) only when it
-    /// found files it didn't report last time.
+    /// The minute check came back: scan the changes only when they aren't the ones it reported last time.
     fn probed(&mut self, ctx: &Context, t: &Task) {
-        let found = t.progress["found"].as_u64().unwrap_or(0);
-        let again = found > 0 && found != self.probe_seen;
-        self.probe_seen = found;
-        if again {
+        let print = t.progress["print"].as_str().unwrap_or_default();
+        // Nothing found: the same change later is a new one.
+        if print.is_empty() {
+            self.probe_seen.clear()
+        } else if print != self.probe_seen {
+            self.probe_seen = print.into();
             if self.task.is_some() || self.builder.is_some() || !self.dialog.is_empty() {
-                // Busy: the next idle frame scans, as for a watcher change.
+                // Busy: the next idle frame scans.
                 self.dirty = true;
                 return;
             }
-            let status = std::mem::take(&mut self.status);
-            self.scan(ctx);
-            self.auto_scan = true;
-            self.status = status;
+            self.quick_scan(ctx)
         }
     }
     fn edit(&mut self, ctx: &Context, items: Vec<FileItem>, folders: Vec<String>) {
@@ -772,6 +824,28 @@ impl Desktop {
             .iter()
             .map(|&i| self.files[i].clone())
             .collect()
+    }
+    /// Double-click on a file. Works during a scan or backup too: it changes nothing in the catalog.
+    fn open_file(&mut self, id: usize) {
+        let Some(f) = self.files.get(id) else { return };
+        let done = match f.opening(self.reveal) {
+            Opening::Refuse(why) => {
+                self.status = why.into();
+                return;
+            }
+            _ if !Path::new(&f.path).is_file() => {
+                self.status = "The file isn't there any more, or its drive is not connected.".into();
+                return;
+            }
+            Opening::Open => open_with_windows(&f.path),
+            Opening::Show => {
+                self.status = "Programs and scripts aren't started from here. The file is selected in Explorer.".into();
+                show_in_explorer(&f.path)
+            }
+        };
+        if !done {
+            self.status = "Windows couldn't open this file.".into()
+        }
     }
     fn apply_action(&mut self, ctx: &Context) {
         let action = std::mem::take(&mut self.action);
@@ -1794,28 +1868,28 @@ mod tests {
             assert!(d.nav_to.is_none(), "{page}");
         }
     }
-    /// The `sample` field of a scan request. No engine is beside the test binary, so nothing runs.
-    fn sent_sample(video_step: Option<u32>) -> serde_json::Value {
+    /// What `launch` sends. No engine is beside the test binary, so nothing runs.
+    fn launched(check: Option<VideoCheck>) -> serde_json::Value {
         let mut d = Desktop { profiles: vec![Profile::default()], ..Default::default() };
-        if let Some(step) = video_step {
-            d.prefs.video_step = step;
+        if let Some(check) = check {
+            d.prefs.video_check = check;
         }
         d.launch(&eframe::egui::Context::default(), serde_json::json!({"cmd":"scan"}));
-        d.task.expect("nothing was sent").request["sample"].clone()
+        d.task.expect("nothing was sent").request
     }
     #[test]
-    fn launch_sends_five_seconds_by_default() {
-        assert_eq!(sent_sample(None), 5);
+    fn launch_sends_the_balanced_video_check_by_default() {
+        let request = launched(None);
+        assert_eq!(request["check"], "balanced");
+        assert!(request.get("sample").is_none(), "{request}");
     }
     #[test]
-    fn launch_sends_the_chosen_video_step() {
-        assert_eq!(sent_sample(Some(12)), 12);
+    fn launch_sends_the_chosen_video_check() {
+        for (check, name) in VideoCheck::ALL.into_iter().zip(["quick", "balanced", "thorough"]) {
+            assert_eq!(launched(Some(check))["check"], name);
+        }
     }
-    #[test]
-    fn launch_sends_an_out_of_range_video_step_clamped() {
-        assert_eq!(sent_sample(Some(0)), 1);
-        assert_eq!(sent_sample(Some(600)), 30);
-    }
+
     mod tour {
         use crate::screens::help::Tour;
         const NI: f64 = f64::NEG_INFINITY;
@@ -2185,5 +2259,586 @@ mod tests {
     fn unmark_dialog_sends_review_and_keeps_withheld() {
         let f = confirmed("Unmark as Explicit", "");
         assert_eq!((f["category"].as_str(), f["withheld"].as_bool()), (Some("Review"), Some(true)));
+    }
+
+    // --- Automatic scans: the minute check, the watcher, and what they found. Engine tasks are built
+    // here but no engine is beside the test binary; replies are fed in by hand.
+
+    /// `receive` saves the profile list: point it at a throwaway folder, never the user's settings.
+    fn sandbox() {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            let dir = std::env::temp_dir().join(format!("bitburrow-test-{}", std::process::id()));
+            // Windows allows this with other threads running; no test wants the real value.
+            unsafe { std::env::set_var("LOCALAPPDATA", dir) };
+        });
+        assert!(config().is_some_and(|c| c.starts_with(std::env::temp_dir())));
+    }
+    const ROOT: &str = "C:\\bitburrow-test-no-such-root";
+    fn auto_desk() -> Desktop {
+        sandbox();
+        Desktop {
+            profiles: vec![Profile { root: ROOT.into(), ..Default::default() }],
+            changes: Changes::of(ROOT),
+            ..Default::default()
+        }
+    }
+    type Pipe = std::sync::mpsc::Sender<serde_json::Value>;
+    type Sent = std::sync::mpsc::Receiver<String>;
+    /// A task for `request` whose replies come from `Pipe` and whose stdin is read from `Sent`.
+    fn fake(request: serde_json::Value) -> (Task, Pipe, Sent) {
+        let (tx, controls) = std::sync::mpsc::channel();
+        let (send, rx) = std::sync::mpsc::channel();
+        let task = Task {
+            cmd: request["cmd"].as_str().unwrap().into(),
+            tx,
+            rx,
+            request,
+            result: vec![],
+            folders: vec![],
+            error: String::new(),
+            paused: false,
+            progress: serde_json::Value::Null,
+        };
+        (task, send, controls)
+    }
+    /// A watcher the desktop keeps (its request is the current one).
+    fn watched(d: &mut Desktop) -> (Pipe, Sent) {
+        let (task, events, sent) = fake(d.watch_request());
+        d.watch = Some(task);
+        (events, sent)
+    }
+    fn exit() -> serde_json::Value {
+        serde_json::json!({"kind":"exit"})
+    }
+    fn found(path: &str, hash: &str, category: &str) -> FileItem {
+        FileItem {
+            path: path.into(),
+            hash: hash.into(),
+            identity: path.into(),
+            category: category.into(),
+            ..Default::default()
+        }
+    }
+    /// Finishes a task of `cmd` with `result`, as `receive` sees it.
+    fn finish(d: &mut Desktop, cmd: &str, result: Vec<FileItem>) {
+        let (mut task, replies, _) = fake(serde_json::json!({"cmd":cmd}));
+        task.result = result;
+        replies.send(exit()).unwrap();
+        d.task = Some(task);
+        d.receive(&eframe::egui::Context::default());
+    }
+    fn auto_finish(d: &mut Desktop, result: Vec<FileItem>) {
+        d.auto_scan = true;
+        finish(d, "scan", result)
+    }
+    fn lines(sent: &Sent) -> Vec<String> {
+        sent.try_iter().filter(|l| l != "clear").collect()
+    }
+    fn request(d: &Desktop) -> serde_json::Value {
+        d.task.as_ref().expect("nothing was sent").request.clone()
+    }
+
+    #[test]
+    fn quick_scan_sends_a_quick_scan_and_marks_it_automatic() {
+        let mut d = auto_desk();
+        d.dirty = true;
+        d.quick_scan(&eframe::egui::Context::default());
+        let r = request(&d);
+        assert_eq!((r["cmd"].as_str(), r["quick"].as_bool(), r["check"].as_str()), (Some("scan"), Some(true), Some("balanced")));
+        assert!(d.auto_scan);
+        assert!(!d.dirty);
+    }
+    #[test]
+    fn the_users_own_scan_reads_everything() {
+        let mut d = auto_desk();
+        d.auto_scan = true;
+        d.scan(&eframe::egui::Context::default());
+        assert!(request(&d).get("quick").is_none());
+        assert!(!d.auto_scan);
+    }
+
+    fn probe_reply(d: &mut Desktop, print: &str) {
+        let (mut t, _, _) = fake(serde_json::json!({"cmd":"probe","root":ROOT}));
+        t.progress = serde_json::json!({"kind":"probe","print":print});
+        d.probed(&eframe::egui::Context::default(), &t);
+    }
+    #[test]
+    fn probed_starts_a_quick_scan_for_a_new_print() {
+        let mut d = auto_desk();
+        probe_reply(&mut d, "abc");
+        assert_eq!(request(&d)["quick"], true);
+        assert!(d.auto_scan);
+        assert_eq!(d.probe_seen, "abc");
+    }
+    #[test]
+    fn probed_does_not_scan_again_for_the_same_print() {
+        let mut d = auto_desk();
+        d.probe_seen = "abc".into();
+        probe_reply(&mut d, "abc");
+        assert!(d.task.is_none() && !d.dirty);
+    }
+    #[test]
+    fn probed_does_nothing_for_an_empty_print() {
+        let mut d = auto_desk();
+        d.probe_seen = "abc".into();
+        probe_reply(&mut d, "");
+        assert!(d.task.is_none() && !d.dirty);
+        assert!(d.probe_seen.is_empty());
+    }
+    #[test]
+    fn probed_scans_again_when_a_print_comes_back_after_an_empty_one() {
+        let mut d = auto_desk();
+        d.probe_seen = "abc".into();
+        probe_reply(&mut d, "");
+        probe_reply(&mut d, "abc");
+        assert_eq!(request(&d)["quick"], true);
+    }
+    /// Ends a scan with the error `message`, as `receive` sees it.
+    fn scan_fails(d: &mut Desktop, automatic: bool, message: &str) {
+        d.probe_seen = "abc".into();
+        d.auto_scan = automatic;
+        let (task, replies, _) = fake(serde_json::json!({"cmd":"scan"}));
+        replies.send(serde_json::json!({"kind":"error","message":message})).unwrap();
+        replies.send(exit()).unwrap();
+        d.task = Some(task);
+        d.receive(&eframe::egui::Context::default());
+    }
+    #[test]
+    fn a_failed_automatic_scan_is_tried_again_at_the_next_check() {
+        let mut d = auto_desk();
+        scan_fails(&mut d, true, "The drive is full.");
+        assert!(d.probe_seen.is_empty() && !d.auto_scan);
+        probe_reply(&mut d, "abc");
+        assert_eq!(request(&d)["quick"], true);
+    }
+    #[test]
+    fn a_cancelled_automatic_scan_is_not_started_again() {
+        let mut d = auto_desk();
+        scan_fails(&mut d, true, "Cancelled. No changes were published.");
+        assert_eq!(d.probe_seen, "abc");
+        probe_reply(&mut d, "abc");
+        assert!(d.task.is_none() && !d.dirty);
+    }
+    #[test]
+    fn a_failed_scan_of_the_users_own_keeps_the_print() {
+        let mut d = auto_desk();
+        scan_fails(&mut d, false, "The drive is full.");
+        assert_eq!(d.probe_seen, "abc");
+    }
+    #[test]
+    fn probed_waits_for_the_next_idle_frame_when_a_dialog_is_open() {
+        let mut d = auto_desk();
+        d.dialog = "Report".into();
+        probe_reply(&mut d, "abc");
+        assert!(d.task.is_none());
+        assert!(d.dirty);
+    }
+    #[test]
+    fn probed_leaves_a_running_task_alone_and_marks_dirty() {
+        let mut d = auto_desk();
+        d.task = Some(fake(serde_json::json!({"cmd":"copy"})).0);
+        probe_reply(&mut d, "abc");
+        assert_eq!(request(&d)["cmd"], "copy");
+        assert!(d.dirty);
+    }
+
+    #[test]
+    fn watcher_change_only_notes_activity() {
+        let mut d = auto_desk();
+        d.probed_at = Some(Instant::now()); // no check due, so nothing consumes it
+        let (events, _) = watched(&mut d);
+        events.send(serde_json::json!({"kind":"changed"})).unwrap();
+        d.monitor(&eframe::egui::Context::default());
+        assert!(d.activity);
+        assert!(!d.dirty && d.task.is_none() && d.probe.is_none());
+    }
+    #[test]
+    fn next_probe_retries_once_after_watcher_activity() {
+        let ctx = eframe::egui::Context::default();
+        let mut d = auto_desk();
+        d.activity = true;
+        for expected in [true, false] {
+            d.probe = None;
+            d.probed_at = None;
+            d.monitor(&ctx);
+            let r = &d.probe.as_ref().expect("no probe").request;
+            assert_eq!((r["cmd"].as_str(), r["retry"].as_bool()), (Some("probe"), Some(expected)));
+        }
+    }
+    #[test]
+    fn notification_backup_button_backs_up_the_ready_files() {
+        let mut d = auto_desk();
+        let (events, _) = watched(&mut d);
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        events.send(serde_json::json!({"kind":"backup"})).unwrap();
+        d.monitor(&eframe::egui::Context::default());
+        assert_eq!(request(&d)["cmd"], "copy");
+        assert!(d.noted_backup && !d.backup_changes);
+    }
+    #[test]
+    fn backup_waits_while_a_dialog_is_open() {
+        let ctx = eframe::egui::Context::default();
+        let mut d = auto_desk();
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        d.backup_changes = true;
+        d.dialog = "Report".into();
+        d.monitor(&ctx);
+        assert!(d.task.is_none() && d.backup_changes);
+        d.dialog.clear();
+        d.monitor(&ctx);
+        assert_eq!(request(&d)["cmd"], "copy");
+    }
+    #[test]
+    fn backup_waits_while_a_task_is_running() {
+        let mut d = auto_desk();
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        d.backup_changes = true;
+        d.task = Some(fake(serde_json::json!({"cmd":"load"})).0);
+        d.monitor(&eframe::egui::Context::default());
+        assert_eq!(request(&d)["cmd"], "load");
+        assert!(d.backup_changes);
+    }
+    #[test]
+    fn notification_results_button_shows_a_hidden_window() {
+        for kind in ["results", "show"] {
+            let mut d = auto_desk();
+            d.hidden = true;
+            let (events, _) = watched(&mut d);
+            events.send(serde_json::json!({ "kind": kind })).unwrap();
+            d.monitor(&eframe::egui::Context::default());
+            assert!(!d.hidden, "{kind}");
+        }
+    }
+
+    #[test]
+    fn submit_changes_copies_only_the_ready_changed_files() {
+        let mut d = auto_desk();
+        let old = found("C:\\s\\old.txt", "h0", "Documents");
+        d.files = vec![old.clone()];
+        auto_finish(&mut d, vec![
+            old,
+            found("C:\\s\\a.txt", "h1", "Documents"),
+            found("C:\\s\\id.jpg", "h2", "Review"),
+            found("C:\\s\\x.jpg", "h3", "Explicit"),
+        ]);
+        d.report = serde_json::json!({"kind":"copied"});
+        d.submit_changes(&eframe::egui::Context::default());
+        let r = request(&d);
+        assert_eq!((r["cmd"].as_str(), r["destination"].as_str(), r["restricted"].as_bool()), (Some("copy"), Some(""), Some(false)));
+        let placement = d.files[1].output(View::Folders, "General");
+        assert_eq!(r["files"], serde_json::json!([{"path":"C:\\s\\a.txt","hash":"h1","placement":placement}]));
+        assert!(d.noted_backup);
+        assert!(d.report.is_null());
+    }
+    #[test]
+    fn submit_changes_with_nothing_ready_only_says_so() {
+        let mut d = auto_desk();
+        auto_finish(&mut d, vec![found("C:\\s\\id.jpg", "h2", "Review")]);
+        d.backup_changes = true;
+        d.submit_changes(&eframe::egui::Context::default());
+        assert!(d.task.is_none() && !d.noted_backup && !d.backup_changes);
+        assert_eq!(d.status, "The changed files are already backed up, or wait in Review.");
+    }
+
+    #[test]
+    fn automatic_scan_while_away_sends_a_ready_notification() {
+        let mut d = auto_desk();
+        d.hidden = true;
+        let (_, sent) = watched(&mut d);
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        assert_eq!(lines(&sent), vec!["ready 1 new file. 1 ready to back up."]);
+        assert!(!d.auto_scan);
+        assert_eq!(d.status, "Changes scanned    \u{b7}    1 files    \u{b7}    0 on hold");
+    }
+    #[test]
+    fn automatic_scan_with_only_held_files_sends_changes_and_no_review_notice() {
+        let mut d = auto_desk();
+        d.hidden = true;
+        let (_, sent) = watched(&mut d);
+        auto_finish(&mut d, vec![found("C:\\s\\id.jpg", "h1", "Review")]);
+        assert_eq!(lines(&sent), vec!["changes 1 new file. 1 needs your attention."]);
+    }
+    #[test]
+    fn automatic_scan_in_front_records_changes_without_a_notification() {
+        let mut d = auto_desk();
+        let (_, sent) = watched(&mut d);
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        assert_eq!(lines(&sent), Vec::<String>::new());
+        assert_eq!(d.changes.tally(&d.files).new, 1);
+    }
+    #[test]
+    fn automatic_scan_that_found_nothing_stays_quiet() {
+        let mut d = auto_desk();
+        d.hidden = true;
+        let (_, sent) = watched(&mut d);
+        d.files = vec![found("C:\\s\\a.txt", "h1", "Documents")];
+        let same = d.files.clone();
+        auto_finish(&mut d, same);
+        assert_eq!(lines(&sent), Vec::<String>::new());
+    }
+    #[test]
+    fn a_second_automatic_scan_adds_to_the_first() {
+        let mut d = auto_desk();
+        d.hidden = true;
+        let (_, sent) = watched(&mut d);
+        let a = found("C:\\s\\a.txt", "h1", "Documents");
+        auto_finish(&mut d, vec![a.clone()]);
+        auto_finish(&mut d, vec![a, found("C:\\s\\b.txt", "h2", "Documents")]);
+        assert_eq!(lines(&sent).last().unwrap(), "ready 2 new files. 2 ready to back up.");
+    }
+    #[test]
+    fn the_users_own_scan_records_no_changes_and_still_announces_new_holds() {
+        let mut d = auto_desk();
+        d.hidden = true;
+        let (_, sent) = watched(&mut d);
+        finish(&mut d, "scan", vec![found("C:\\s\\id.jpg", "h1", "Review")]);
+        assert_eq!(lines(&sent), vec!["notify"]);
+        assert_eq!(d.changes.tally(&d.files), Tally::default());
+    }
+    #[test]
+    fn a_later_listing_forgets_changes_that_are_backed_up() {
+        let mut d = auto_desk();
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        let backed_up = FileItem { verified: true, ..d.files[0].clone() };
+        finish(&mut d, "load", vec![backed_up]);
+        assert_eq!(d.changes.tally(&d.files), Tally::default());
+    }
+    #[test]
+    fn a_failed_automatic_scan_is_no_longer_marked_automatic() {
+        let mut d = auto_desk();
+        d.auto_scan = true;
+        let (task, replies, _) = fake(serde_json::json!({"cmd":"scan"}));
+        d.task = Some(task);
+        replies.send(serde_json::json!({"kind":"error","message":"boom"})).unwrap();
+        replies.send(exit()).unwrap();
+        d.receive(&eframe::egui::Context::default());
+        assert!(!d.auto_scan);
+    }
+
+    /// Finishes a "copy" started from a notification (`noted`), away or not.
+    fn copied(noted: bool, away: bool, replies: &[serde_json::Value]) -> Vec<String> {
+        let mut d = auto_desk();
+        d.hidden = away;
+        d.noted_backup = noted;
+        let (_, sent) = watched(&mut d);
+        let (task, pipe, _) = fake(serde_json::json!({"cmd":"copy"}));
+        d.task = Some(task);
+        for r in replies {
+            pipe.send(r.clone()).unwrap();
+        }
+        pipe.send(exit()).unwrap();
+        d.receive(&eframe::egui::Context::default());
+        assert!(!d.noted_backup);
+        lines(&sent)
+    }
+    fn report() -> serde_json::Value {
+        serde_json::json!({"kind":"copied","copied":2,"failedCount":0,"stopped":""})
+    }
+    #[test]
+    fn backup_from_a_notification_reports_back_there() {
+        assert_eq!(copied(true, true, &[report()]), vec!["say 2 files backed up."]);
+    }
+    #[test]
+    fn stopped_backup_from_a_notification_says_so_without_details() {
+        let error = serde_json::json!({"kind":"error","message":"C:\\s\\secret.jpg is locked"});
+        assert_eq!(copied(true, true, &[error]), vec!["say The backup stopped. Open BitBurrow to see why."]);
+    }
+    #[test]
+    fn backup_result_is_not_repeated_as_a_notification() {
+        assert!(copied(true, false, &[report()]).is_empty(), "in front");
+        assert!(copied(false, true, &[report()]).is_empty(), "not started from a notification");
+    }
+    #[test]
+    fn restore_to_the_sources_asks_for_a_scan() {
+        for (destination, dirty) in [("", true), ("D:\\out", false)] {
+            let mut d = auto_desk();
+            let (task, pipe, _) = fake(serde_json::json!({"cmd":"restore","destination":destination}));
+            d.task = Some(task);
+            pipe.send(exit()).unwrap();
+            d.receive(&eframe::egui::Context::default());
+            assert_eq!(d.dirty, dirty, "{destination}");
+        }
+    }
+    #[test]
+    fn reloading_the_same_burrow_keeps_the_changes_and_resets_the_rest() {
+        let mut d = auto_desk();
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        d.probe_seen = "abc".into();
+        (d.activity, d.backup_changes, d.noted_backup) = (true, true, true);
+        d.load(&eframe::egui::Context::default());
+        assert!(d.probe_seen.is_empty());
+        assert!(!d.activity && !d.backup_changes && !d.noted_backup);
+        assert_eq!(d.changes.tally(&[found("C:\\s\\a.txt", "h1", "Documents")]).new, 1);
+    }
+    #[test]
+    fn loading_another_burrow_drops_the_changes() {
+        let mut d = auto_desk();
+        auto_finish(&mut d, vec![found("C:\\s\\a.txt", "h1", "Documents")]);
+        d.profiles[0].root = "C:\\another-no-such-root".into();
+        d.load(&eframe::egui::Context::default());
+        assert_eq!(d.changes.tally(&[found("C:\\s\\a.txt", "h1", "Documents")]), Tally::default());
+        assert_eq!(d.changes.root, "C:\\another-no-such-root");
+    }
+
+    // --- Double-click. Only files that are not there or are refused: anything else would open on screen.
+    const GONE: &str = "The file isn't there any more, or its drive is not connected.";
+    #[test]
+    fn open_file_ignores_an_id_that_is_not_listed() {
+        let mut d = auto_desk();
+        d.status = "before".into();
+        d.open_file(0);
+        d.files = vec![found("C:\\bitburrow-test-no-such-root\\a.jpg", "h", "Images")];
+        d.open_file(1);
+        assert_eq!(d.status, "before");
+    }
+    #[test]
+    fn open_file_says_when_the_file_is_missing() {
+        let mut d = auto_desk();
+        d.files = vec![
+            found("C:\\bitburrow-test-no-such-root\\a.jpg", "a", "Images"),
+            found("C:\\bitburrow-test-no-such-root\\b.exe", "b", "Software"),
+        ];
+        for id in [0, 1] {
+            d.status.clear();
+            d.open_file(id);
+            assert_eq!(d.status, GONE);
+        }
+    }
+    #[test]
+    fn open_file_does_not_open_a_folder() {
+        let mut d = auto_desk();
+        d.files = vec![found(&std::env::temp_dir().to_string_lossy(), "a", "Generic")];
+        d.open_file(0);
+        assert_eq!(d.status, GONE);
+    }
+    #[test]
+    fn open_file_reports_why_it_refuses_without_naming_the_file() {
+        let mut d = auto_desk();
+        d.files = vec![found("C:\\bitburrow-test-no-such-root\\secretname.mp4", "a", "Explicit")];
+        d.open_file(0);
+        assert!(d.status.contains("Explicit previews") && !d.status.contains("secretname"), "{}", d.status);
+        d.reveal = true;
+        d.open_file(0);
+        assert_eq!(d.status, GONE);
+    }
+
+    // --- Double-click on a row, as pointer events into a drawn page. The file is removed, so it is refused.
+    /// Draws one frame at `time` with `events` and returns where `name` is written, if it is.
+    fn frame(ctx: &Context, d: &mut Desktop, time: f64, events: Vec<eframe::egui::Event>, name: &str) -> Option<eframe::egui::Pos2> {
+        use eframe::egui::{Pos2, RawInput, Rect, Shape, vec2};
+        fn find(s: &Shape, name: &str) -> Option<Rect> {
+            match s {
+                Shape::Text(t) if t.galley.text() == name => Some(t.galley.rect.translate(t.pos.to_vec2())),
+                Shape::Vec(v) => v.iter().find_map(|s| find(s, name)),
+                _ => None,
+            }
+        }
+        let input = RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1210., 830.))),
+            time: Some(time),
+            events,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| d.draw(ui));
+        out.textures_delta.set.clear();
+        out.textures_delta.free.clear();
+        out.shapes.iter().find_map(|c| find(&c.shape, name)).map(|r| r.center())
+    }
+    /// Collect files listing one removed file, and where its row is.
+    fn row_page() -> (Context, Desktop, eframe::egui::Pos2) {
+        let ctx = Context::default();
+        setup(&ctx);
+        let mut d = auto_desk();
+        d.collect = true;
+        d.filter = "General".into();
+        let mut file = found("C:\\bitburrow-test-no-such-root\\gone-row.txt", "h", "Documents");
+        (file.removed, file.verified) = (true, true);
+        d.files = vec![file];
+        d.choices = choices(&d.files, &[]);
+        d.reset_tree();
+        d.tree.expand("", &mut d.fold, true);
+        d.refresh_rows();
+        let mut at = None;
+        for pass in 0..3 {
+            at = frame(&ctx, &mut d, 1. + 0.05 * pass as f64, vec![], "gone-row.txt");
+        }
+        (ctx, d, at.expect("the file row is drawn"))
+    }
+    fn click(ctx: &Context, d: &mut Desktop, at: eframe::egui::Pos2, time: f64, modifiers: eframe::egui::Modifiers) {
+        use eframe::egui::{Event, PointerButton};
+        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers };
+        d.status = "before".into();
+        for (step, event) in [Event::ModifiersChanged(modifiers), Event::PointerMoved(at), button(true), button(false)].into_iter().enumerate() {
+            frame(ctx, d, time + 0.02 * step as f64, vec![event], "");
+        }
+    }
+    #[test]
+    fn double_clicking_a_row_of_a_removed_file_says_the_original_is_gone() {
+        let (ctx, mut d, at) = row_page();
+        let none = eframe::egui::Modifiers::NONE;
+        click(&ctx, &mut d, at, 5., none);
+        assert!(d.selected.contains(&0), "the first click reaches the row");
+        assert_eq!(d.status, "before", "a single click opens nothing");
+        click(&ctx, &mut d, at, 5.1, none);
+        assert!(d.status.contains("original is gone"), "{}", d.status);
+    }
+    #[test]
+    fn two_slow_clicks_on_a_row_are_not_a_double_click() {
+        let (ctx, mut d, at) = row_page();
+        for time in [5., 7.] {
+            click(&ctx, &mut d, at, time, eframe::egui::Modifiers::NONE);
+            assert_eq!(d.status, "before");
+        }
+    }
+    #[test]
+    fn double_clicking_a_row_with_ctrl_or_shift_only_selects() {
+        use eframe::egui::Modifiers;
+        for modifiers in [Modifiers::CTRL, Modifiers::SHIFT] {
+            let (ctx, mut d, at) = row_page();
+            for time in [5., 5.1] {
+                click(&ctx, &mut d, at, time, modifiers);
+                assert_eq!(d.status, "before", "{modifiers:?}");
+            }
+        }
+    }
+
+    // --- The minute check's clock. A context that runs no frames: its time never moves, as in the tray.
+    fn due(probed_at: Option<Instant>) -> bool {
+        let ctx = Context::default();
+        let before = ctx.input(|i| i.time);
+        let mut d = auto_desk();
+        d.probed_at = probed_at;
+        d.monitor(&ctx);
+        assert_eq!(ctx.input(|i| i.time), before);
+        d.probe.is_some()
+    }
+    fn seconds_ago(n: u64) -> Option<Instant> {
+        Some(Instant::now().checked_sub(Duration::from_secs(n)).expect("the machine has not been up that long"))
+    }
+    #[test]
+    fn minute_check_runs_at_once_after_start() {
+        assert!(due(None));
+    }
+    #[test]
+    fn minute_check_runs_after_a_minute_while_egui_time_stands_still() {
+        assert!(due(seconds_ago(60)));
+        assert!(due(seconds_ago(3600)));
+    }
+    #[test]
+    fn minute_check_waits_out_the_minute() {
+        assert!(!due(Some(Instant::now())));
+        assert!(!due(seconds_ago(50)));
+    }
+    #[test]
+    fn minute_check_restarts_the_clock() {
+        let ctx = Context::default();
+        let mut d = auto_desk();
+        d.probed_at = seconds_ago(120);
+        d.monitor(&ctx);
+        assert!(d.probed_at.is_some_and(|at| at.elapsed() < Duration::from_secs(5)));
+        d.probe = None;
+        d.monitor(&ctx);
+        assert!(d.probe.is_none());
     }
 }

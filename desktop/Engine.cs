@@ -26,7 +26,9 @@ static class Engine {
         public string[] exclude=new string[0], drop=new string[0];
         public Entry[] files=new Entry[0];
         public bool restricted=false,enable=false;
-        public int sample=0; // seconds between the video frames a scan checks; 0: the default
+        public string check=""; // how thoroughly a scan checks videos: quick, balanced (also when empty) or thorough
+        public bool quick=false; // scan: take over files that look unchanged without reading them
+        public bool retry=false; // probe: also try the files the last scan couldn't open
     }
     static readonly JavaScriptSerializer json=new JavaScriptSerializer{MaxJsonLength=Int32.MaxValue};
     static readonly CancellationTokenSource stop=new CancellationTokenSource();
@@ -105,6 +107,9 @@ static class Engine {
         c.Query("CREATE TABLE IF NOT EXISTS desktop_private(hash TEXT PRIMARY KEY)");
         c.Query("CREATE TABLE IF NOT EXISTS desktop_decisions(identity TEXT,hash TEXT,payload TEXT NOT NULL,PRIMARY KEY(identity,hash))");
         c.Query("CREATE TABLE IF NOT EXISTS desktop_rejected(path TEXT PRIMARY KEY COLLATE NOCASE)");
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_skipped(path TEXT PRIMARY KEY COLLATE NOCASE)"); // those of them the user left out
+        // What the models said about a video, by its bytes: scores only, no names.
+        c.Query("CREATE TABLE IF NOT EXISTS desktop_checked(hash TEXT PRIMARY KEY,rules INTEGER,level INTEGER,adult TEXT,motorcycle TEXT,people INTEGER)");
         c.Query("CREATE TABLE IF NOT EXISTS desktop_cleanup(path TEXT,hash TEXT,target TEXT,utc TEXT,result TEXT)");
         // Up to 0.6.0 a deleted original that was unmarked as Explicit had no hold on record, only this reason.
         if(c.Query("SELECT name FROM sqlite_master WHERE name='desktop_holds'").Count==0)c.Transaction(()=>{
@@ -338,9 +343,64 @@ static class Engine {
         var row=db.Query("SELECT payload FROM desktop_decisions WHERE identity>? AND identity<? AND hash=? ORDER BY rowid DESC LIMIT 1",number+"-",number+".",f.hash).FirstOrDefault();
         return row==null?null:json.Deserialize<Entry>(row[0]);
     }
-    // Seconds of video per checked frame. A coarser scan can miss what an earlier one saw; those files stay
+    // How many frames of a video are checked. A quicker scan can miss what an earlier one saw; those files stay
     // Explicit all the same, by their bytes (desktop_private, IsolateMatches).
-    static int Sample(Request r){ return r.sample<=0?5:Math.Min(r.sample,30); }
+    static int Level(Request r){ return r.check=="quick"?FrameSearch.Quick:r.check=="thorough"?FrameSearch.Thorough:FrameSearch.Balanced; }
+    // An earlier check of the same bytes, if it was at least as thorough and by the same rules.
+    static Scanner.Observation Checked(string hash,int level){
+        var row=db.Query("SELECT adult,motorcycle,people FROM desktop_checked WHERE hash=? AND rules=CAST(? AS INTEGER) AND level>=CAST(? AS INTEGER)",
+            hash,FrameSearch.Rules.ToString(),level.ToString()).FirstOrDefault();
+        double adult,motorcycle;int people;
+        var plain=System.Globalization.CultureInfo.InvariantCulture;var any=System.Globalization.NumberStyles.Float;
+        if(row==null||!Double.TryParse(row[0],any,plain,out adult)||!Double.TryParse(row[1],any,plain,out motorcycle)||!Int32.TryParse(row[2],out people))return null;
+        return new Scanner.Observation{Adult=adult,Motorcycle=motorcycle,Group=(people&1)!=0,Selfie=(people&2)!=0};
+    }
+    static void Remember(string hash,int level,Scanner.Observation o){
+        var plain=System.Globalization.CultureInfo.InvariantCulture;
+        db.Query("INSERT OR REPLACE INTO desktop_checked VALUES(?,?,?,?,?,?)",hash,FrameSearch.Rules.ToString(),level.ToString(),
+            o.Adult.ToString("R",plain),o.Motorcycle.ToString("R",plain),((o.Group?1:0)|(o.Selfie?2:0)).ToString());
+    }
+    // What the last scan saw of each file: identity, size, modified time and hash, by encoded path.
+    static Dictionary<string,string[]> Seen(Catalog c){
+        var seen=new Dictionary<string,string[]>(cmp);
+        foreach(var row in c.Query("SELECT location,identity,bytes,modified,hash FROM registry WHERE location IS NOT NULL"))seen[row[0]]=row;
+        return seen;
+    }
+    static bool SameStamp(FileInfo file,string[] row){
+        return file.Length.ToString()==row[2]&&file.LastWriteTimeUtc.ToString("o")==row[3];
+    }
+    // For a quick scan: the files whose entry still holds, with their hashes. Judged by size, modified time and
+    // identity, so an edit that keeps all three goes unnoticed until a full scan. Files that are probably still
+    // being written are left as they were, without a hash; the minute check brings them up once they rest.
+    static Dictionary<string,string> Unchanged(List<string> files,string source,Dictionary<string,Entry> previous,Dictionary<string,string[]> seen){
+        var kept=new Dictionary<string,string>(cmp);
+        var copies=new List<Entry>();
+        var groups=new Dictionary<string,string>(cmp);
+        foreach(var path in files){
+            stop.Token.ThrowIfCancellationRequested();
+            Entry f;string[] row;
+            // A deleted original that came back takes its old entry over in this same scan, or loses its decisions.
+            if(previous.TryGetValue(path,out f)&&f.removed)continue;
+            try{
+                var file=new FileInfo(path);
+                if(Fresh(file.LastWriteTimeUtc)&&!(previous.TryGetValue(path,out f)&&seen.TryGetValue(DriveSetup.Encode(root,path),out row)&&SameStamp(file,row))
+                    ||!previous.ContainsKey(path)&&Fresh(file.CreationTimeUtc)){kept[path]="";continue;}
+            }catch(IOException){}catch(UnauthorizedAccessException){}
+            if(!previous.TryGetValue(path,out f)||f.removed||f.path!=path||!cmp.Equals(f.root,source))continue;
+            if(!seen.TryGetValue(DriveSetup.Encode(root,path),out row)||row[4]!=f.hash||row[1]!=f.identity)continue;
+            try{if(!SameStamp(new FileInfo(path),row)||Library.Identity(path)!=f.identity)continue;}
+            catch(IOException){continue;}catch(UnauthorizedAccessException){continue;}
+            string dir=Path.GetDirectoryName(path),group;
+            if(!groups.TryGetValue(dir,out group))groups[dir]=group=Group(path,source);
+            if(!cmp.Equals(group,f.group))continue;
+            if(f.category=="Review"&&f.reason=="Exact duplicate"&&!f.manual)copies.Add(f);
+            else kept[path]=f.hash;
+        }
+        // A duplicate stays one only while the file it repeats is still there.
+        var hashes=new HashSet<string>(kept.Values);
+        foreach(var f in copies)if(hashes.Contains(f.hash))kept[f.path]=f.hash;
+        return kept;
+    }
     static void Scan(Request r){
         var previous=Previous();
         var all=new Dictionary<string,Entry>(cmp);
@@ -348,8 +408,14 @@ static class Engine {
         if(roots.Length==0)throw new IOException("None of the source folders can be found. Connect their drive and scan again.");
         var others=Skips(r,roots);
         var rejected=new HashSet<string>(cmp);
+        var skipped=new HashSet<string>(cmp);
         var excluded=new HashSet<string>(cmp); // left out by the user for good, unlike a file skipped this time
-        using(var scanner=new Scanner(stop.Token,Sample(r))){
+        var seen=r.quick?Seen(db):null;
+        using(var scanner=new Scanner(stop.Token,5)){
+            int level=Level(r);
+            scanner.Level=level;
+            scanner.Known=f=>Checked(f.Hash,level);
+            scanner.Checked=(f,o)=>Remember(f.Hash,level,o);
             scanner.Controls=control;
             foreach(string source in roots){
                 int pos=0,count=0;
@@ -358,7 +424,7 @@ static class Engine {
                     else f.Route="Standalone";
                 },item=>{
                     if(item.Status=="Error"){errors++;rejected.Add(item.Source);return;}
-                    if(item.Status=="Skipped"){skips++;if(item.Excluded)excluded.Add(item.Source);rejected.Add(item.Source);return;}
+                    if(item.Status=="Skipped"){skips++;if(item.Excluded)excluded.Add(item.Source);rejected.Add(item.Source);skipped.Add(item.Source);return;}
                     if(String.IsNullOrEmpty(item.Hash)){errors++;rejected.Add(item.Source);return;}
                     string category=item.Route=="Files"?Scanner.Category(item.Source):item.Route;
                     bool hidden=category=="Explicit"||item.Reason.IndexOf("explicit",StringComparison.OrdinalIgnoreCase)>=0;
@@ -384,12 +450,24 @@ static class Engine {
                         if(same.withheld)f.withheld=true;
                         if(prior==null&&same.category=="Review"&&same.manual){f.category="Review";f.reason=same.reason;f.manual=true;}
                     }
+                    // What the user kept private or on hold stays so when its contents change: an automatic scan and
+                    // the notification's Back up must not release it. Another file under that name waits in Review.
+                    if((prior==null||!prior.manual)&&f.category!="Explicit"&&f.group==""&&previous.TryGetValue(f.path,out same)&&!same.removed&&same.group==""&&same.hash!=f.hash){
+                        if(same.category=="Explicit"&&Number(same)!=""&&Number(same)==Number(f))f.category="Explicit";
+                        else if(same.category=="Explicit"||same.withheld||same.category=="Review"&&same.manual){
+                            f.category="Review";f.reason=same.category=="Review"?same.reason:"Manual";f.manual=true;
+                        }
+                    }
                     if(f.category=="Review"){f.verified=false;f.target="";}
                     if(f.category=="Explicit")Isolate(f);
                     if(f.reason.StartsWith("Exact duplicate"))f.reason="Exact duplicate";
                     all[f.path]=f;
                 },path=>{})){
                     engine.ScanOnly=true;engine.UseFolderMarkers=true;engine.Controls=control;
+                    if(r.quick){
+                        engine.Unchanged=files=>Unchanged(files,source,previous,seen);
+                        engine.Kept=path=>{Entry same;if(previous.TryGetValue(path,out same))all[path]=same;};
+                    }
                     engine.Skip.UnionWith(others);
                     engine.FileStarted=path=>{
                         OneCase(path);
@@ -491,6 +569,8 @@ static class Engine {
             // Files this scan couldn't take, so the minute check doesn't report them as new each time.
             db.Query("DELETE FROM desktop_rejected");
             foreach(var path in rejected)db.Query("INSERT OR IGNORE INTO desktop_rejected VALUES(?)",path);
+            db.Query("DELETE FROM desktop_skipped");
+            foreach(var path in skipped)db.Query("INSERT OR IGNORE INTO desktop_skipped VALUES(?)",path);
             db.Query("DELETE FROM desktop_files");
             WriteMoves(all.Values);
             // Deleted originals first: one can share its number and bytes with a file that is still there, and
@@ -1172,32 +1252,73 @@ static class Engine {
         Send(new{kind="cleaned",deleted,bytes=freed,total=plan.ready.Count,stopped=stopped??""});
         SendLibrary();
     }
-    // Cheap check for the once-a-minute timer: walks the sources with the scan's own rules and
-    // counts files the catalog doesn't list yet. Reads nothing but folder listings.
-    // The catalog (and its session lock) is held only while reading the known paths, never during
+    // Still being written, probably: the next check looks again. A time in the future says nothing.
+    static bool Fresh(DateTime utc){ double age=(DateTime.UtcNow-utc).TotalSeconds; return age>=0&&age<30; }
+    static bool Readable(string path){
+        try{using(File.Open(path,FileMode.Open,FileAccess.Read,FileShare.Read))return true;}
+        catch(IOException){return false;}catch(UnauthorizedAccessException){return false;}
+    }
+    // Cheap check for the once-a-minute timer: walks the sources with the scan's own rules and reports files
+    // that are new, changed (by size or modified time) or gone since the last scan. Reads no file contents.
+    // `print` stands for exactly this set of changes, so the window can tell a new finding from the same one.
+    // The catalog (and its session lock) is held only while reading what is known, never during
     // the walk, so other tasks can start meanwhile. Files the last scan rejected count as known.
     static void Probe(Request r){
         var known=new HashSet<string>(cmp);
+        var rejected=new HashSet<string>(cmp);
+        var skipped=new HashSet<string>(cmp); // by the user: not tried again on its own
+        Dictionary<string,string[]> seen;
         // Legacy 2.x targets outside .bitburrow\Backup, which the scan skips when a source holds the root.
         var legacy=new List<string>();
         using(var catalog=new Catalog(root)){
             Tables(catalog);
-            foreach(var row in catalog.Query("SELECT path FROM desktop_files"))known.Add(row[0]);
-            foreach(var row in catalog.Query("SELECT path FROM desktop_rejected"))known.Add(row[0]);
+            // An original listed as gone is not known: a file at its path means it came back.
+            foreach(var row in catalog.Query(@"SELECT path FROM desktop_files WHERE instr(payload,'""removed"":true')=0"))known.Add(row[0]);
+            foreach(var row in catalog.Query("SELECT path FROM desktop_rejected"))rejected.Add(row[0]);
+            foreach(var row in catalog.Query("SELECT path FROM desktop_skipped"))skipped.Add(row[0]);
+            seen=Seen(catalog);
             if(DriveSetup.Id(root)!="")
                 foreach(var row in catalog.Query(@"SELECT target FROM items WHERE target<>'' AND target NOT LIKE ?",DriveSetup.Output+@"\%"))
                     legacy.Add(Path.Combine(root,row[0]));
         }
         var roots=Roots(r,missing);
         var others=Skips(r,roots);
-        int found=0;
-        foreach(string source in roots)
+        int fresh=0,changed=0;
+        var found=new List<string>();
+        foreach(string source in roots){
             using(var walk=new Backup(source,stop.Token,source.StartsWith(root,StringComparison.OrdinalIgnoreCase)?legacy:null)){
                 walk.UseFolderMarkers=true;
                 walk.Skip.UnionWith(others);
-                found+=walk.Plan().Count(p=>!p.EndsWith("\\")&&!known.Contains(p));
+                foreach(var path in walk.Plan()){
+                    if(path.EndsWith("\\"))continue;
+                    bool listed=known.Remove(path);
+                    string[] row;
+                    try{
+                        var file=new FileInfo(path);
+                        if(listed){
+                            if(!seen.TryGetValue(DriveSetup.Encode(root,path),out row)||SameStamp(file,row)||Fresh(file.LastWriteTimeUtc))continue;
+                            // The scan couldn't take the changed file, so it kept the entry as it was.
+                            if(rejected.Contains(path)&&!(r.retry&&!skipped.Contains(path)&&Readable(path)))continue;
+                            changed++;
+                        }else{
+                            if(rejected.Contains(path)?!(r.retry&&!skipped.Contains(path)&&Readable(path)):Fresh(file.LastWriteTimeUtc)||Fresh(file.CreationTimeUtc))continue;
+                            fresh++;
+                        }
+                        found.Add(path+"|"+file.Length+"|"+file.LastWriteTimeUtc.Ticks);
+                    }catch(IOException){}catch(UnauthorizedAccessException){} // gone again, or no access
+                }
             }
-        Send(new{kind="probe",found});
+        }
+        // What is left was listed under these sources but is not there now. A source unplugged during the walk
+        // makes everything on it look that way.
+        int gone=0;
+        foreach(var source in roots.Where(Connected))
+            foreach(var path in known.Where(p=>Under(p,source))){gone++;found.Add(path);}
+        found.Sort(StringComparer.Ordinal);
+        string print="";
+        if(found.Count>0)using(var sha=System.Security.Cryptography.SHA256.Create())
+            print=BitConverter.ToString(sha.ComputeHash(Encoding.UTF8.GetBytes(String.Join("\n",found)))).Replace("-","");
+        Send(new{kind="probe",found=found.Count,fresh,changed,gone,print});
     }
     // Stop tracking folders: one inside a source gets a .burrowignore marker so later scans skip it;
     // one outside every source (left over from a removed source) only leaves the list.
@@ -1355,10 +1476,19 @@ static class Engine {
                         held=true;icon.Visible=true;balloon="review";
                         icon.ShowBalloonTip(6000,"BitBurrow","Some files need review. Click to open the review queue.",Forms.ToolTipIcon.Info);
                     }
-                    int count;
-                    if(command.StartsWith("found ")&&Int32.TryParse(command.Substring(6),out count)&&count>0){
-                        icon.Visible=true;balloon="show";
-                        icon.ShowBalloonTip(6000,"BitBurrow",count==1?"1 new file found in your sources.":count+" new files found in your sources.",Forms.ToolTipIcon.Info);
+                    // "changes" and "ready" come after a scan of changed files, the second when some can be backed up;
+                    // "say" is a plain message. The text follows, without file names: anyone may see the screen.
+                    int cut=command.IndexOf(' ');
+                    string kind=cut<0?"":command.Substring(0,cut);
+                    if(kind=="changes"||kind=="ready"||kind=="say"){
+                        string text=command.Substring(cut+1),press=kind=="say"?"show":"results";
+                        var buttons=new List<KeyValuePair<string,string>>();
+                        if(kind!="say")buttons.Add(new KeyValuePair<string,string>("results","Show results"));
+                        if(kind=="ready")buttons.Add(new KeyValuePair<string,string>("backup","Back up"));
+                        if(!Notice.Show(text,press,buttons,answer=>{if(answer=="results"||answer=="backup"||answer=="show")Send(new{kind=answer});})){
+                            icon.Visible=true;balloon=press;
+                            icon.ShowBalloonTip(6000,"BitBurrow",text,Forms.ToolTipIcon.Info);
+                        }
                     }
                     if(command=="tray on"){tray=true;icon.Visible=true;icon.Text="BitBurrow is running";}
                     if(command=="tray off"){tray=false;icon.Text="BitBurrow";icon.Visible=held;}
@@ -1370,7 +1500,7 @@ static class Engine {
             };
             debounce.Start();
             try{Forms.Application.Run();}
-            finally{foreach(var w in watchers.Values)if(w!=null)w.Dispose();menu.Dispose();}
+            finally{Notice.Clear();foreach(var w in watchers.Values)if(w!=null)w.Dispose();menu.Dispose();}
         }
     }
     [STAThread] public static int Main(){
@@ -1390,7 +1520,7 @@ static class Engine {
             if(r.cmd=="retire"){Retire();return 0;}
             if(r.cmd=="probe"){
                 if(File.Exists(Path.Combine(root,".bitburrow","catalog.sqlite"))){new Thread(Commands){IsBackground=true}.Start();Probe(r);}
-                else Send(new{kind="probe",found=0});
+                else Send(new{kind="probe",found=0,fresh=0,changed=0,gone=0,print=""});
                 Send(new{kind="done",skips,errors});return 0;
             }
             if(r.cmd=="load"&&!File.Exists(Path.Combine(root,".bitburrow","catalog.sqlite"))){Send(new{kind="done",count=0});return 0;}

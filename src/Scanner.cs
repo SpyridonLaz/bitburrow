@@ -24,6 +24,11 @@ sealed class Scanner : IDisposable
     internal CancellationToken token;
     internal ScanControl Controls;
     readonly int seconds;
+    // A FrameSearch level. 0 (the legacy app): one frame for every `seconds` of video.
+    internal int Level;
+    // Scores of a video whose bytes were checked before, and where to keep new ones.
+    internal Func<Item,Observation> Known;
+    internal Action<Item,Observation> Checked;
     Models models;
     FaceDetector faces;
     readonly List<OcrEngine> readers=new List<OcrEngine>();
@@ -123,7 +128,11 @@ sealed class Scanner : IDisposable
         if (!photo && !video && !document && !sensitive) return;
         var observation=new Observation { Sensitive=sensitive };
         try {
-            if (photo || video) {
+            var known=video && Known!=null ? Known(item) : null;
+            if (known!=null) {
+                known.Sensitive=sensitive; // from the name, which may have changed
+                observation=known;
+            } else if (photo || video) {
                 if (mediaError!=null) throw new IOException(mediaError);
                 if (models==null) {
                     // The desktop shows a banner for "Detection is off". Never the raw message: it can quote a
@@ -141,22 +150,8 @@ sealed class Scanner : IDisposable
                         if (decoder.FrameCount>1) observation.MultiFrame=true;
                     }
                 } else {
-                    var composition=new MediaComposition();
-                    var clip=Finish(MediaClip.CreateFromFileAsync(file));
-                    composition.Clips.Add(clip);
-                    double duration=clip.OriginalDuration.TotalSeconds;
-                    if (duration<=0) throw new IOException("No video duration.");
-                    for (double t=0;t<duration;t+=seconds) {
-                        if (Controls!=null) Controls.Wait(token);
-                        token.ThrowIfCancellationRequested();
-                        double sample=t+Math.Min(seconds,duration-t)/2;
-                        using (var stream=Finish(composition.GetThumbnailAsync(TimeSpan.FromSeconds(sample),0,0,VideoFramePrecision.NearestFrame))) {
-                            Frame(Finish(BitmapDecoder.CreateAsync(stream)),observation,false);
-                        }
-                        if (VideoProgress!=null) VideoProgress(Math.Min(.999,(t+seconds)/duration));
-                        if (observation.Adult>=.90) break;
-                    }
-                    composition.Clips.Clear();
+                    Watch(file,item.Source,observation);
+                    if (Checked!=null) Checked(item,observation);
                 }
             } else if (document && !sensitive) {
                 if (ext==" pdf ") observation.Sensitive=PdfSensitive(item.Source);
@@ -166,6 +161,66 @@ sealed class Scanner : IDisposable
         } catch (OperationCanceledException) { throw; }
           catch (Exception ex) { observation.Problem="Scan incomplete • "+ex.GetBaseException().Message; }
         observation.Apply(item);
+    }
+
+    void Watch(StorageFile file,string path,Observation observation)
+    {
+        MediaComposition composition=null;
+        VideoFrames frames=null;
+        try {
+            double duration;
+            try { frames=VideoFrames.Open(path,token); duration=frames.Duration; }
+            catch (OperationCanceledException) { throw; }
+            catch (Exception) { composition=Compose(file,out duration); }
+            FrameSearch.Run(duration,Level==0 ? FrameSearch.Cover(duration,seconds) : FrameSearch.Frames(duration,Level),(time,slack,coarse)=>{
+                if (Controls!=null) Controls.Wait(token);
+                token.ThrowIfCancellationRequested();
+                if (frames!=null) {
+                    VideoFrames.Picture picture=null;
+                    try { picture=frames.At(time,slack,token); }
+                    catch (OperationCanceledException) { throw; }
+                    catch (Exception) {
+                        // What one reader can't show, the other may: slower, but no gap in the check.
+                        frames.Dispose();
+                        frames=null;
+                    }
+                    if (picture!=null)
+                        using (var stream=InMemory(picture.Bmp))
+                            return Frame(Finish(BitmapDecoder.CreateAsync(stream)),observation,false,coarse);
+                }
+                double same;
+                if (composition==null) composition=Compose(file,out same);
+                using (var stream=Finish(composition.GetThumbnailAsync(TimeSpan.FromSeconds(time),0,0,VideoFramePrecision.NearestFrame)))
+                    return Frame(Finish(BitmapDecoder.CreateAsync(stream)),observation,false,coarse);
+            },done=>{ if (VideoProgress!=null) VideoProgress(Math.Min(.999,done)); });
+        } finally {
+            if (frames!=null) frames.Dispose();
+            if (composition!=null) composition.Clips.Clear();
+        }
+    }
+
+    internal static InMemoryRandomAccessStream InMemory(byte[] bytes)
+    {
+        var stream=new InMemoryRandomAccessStream();
+        using (var writer=new DataWriter(stream)) {
+            writer.WriteBytes(bytes);
+            var store=writer.StoreAsync();
+            while (store.Status==AsyncStatus.Started) Thread.Sleep(1);
+            store.GetResults();
+            writer.DetachStream();
+        }
+        stream.Seek(0);
+        return stream;
+    }
+
+    MediaComposition Compose(StorageFile file,out double duration)
+    {
+        var composition=new MediaComposition();
+        var clip=Finish(MediaClip.CreateFromFileAsync(file));
+        composition.Clips.Add(clip);
+        duration=clip.OriginalDuration.TotalSeconds;
+        if (duration<=0) throw new IOException("No video duration.");
+        return composition;
     }
 
     internal sealed class Observation
@@ -249,26 +304,31 @@ sealed class Scanner : IDisposable
         return pdf.PageCount==0;
     }
 
-    void Frame(BitmapDecoder decoder, Observation result,bool photo)
+    // The explicit score of this frame alone. Only a coarse frame gets the other checks, and only those
+    // that can still change the result.
+    double Frame(BitmapDecoder decoder, Observation result,bool photo,bool coarse=true)
     {
         if (Controls!=null) Controls.Wait(token);
-        result.Adult=Math.Max(result.Adult,models.ExplicitScore(Pixels(decoder,384,384)));
+        double score=models.ExplicitScore(Pixels(decoder,384,384));
+        result.Adult=Math.Max(result.Adult,score);
         token.ThrowIfCancellationRequested();
-        if (result.Adult>=.90) return;
+        bool bike=photo || result.Motorcycle<.55, people=photo || !result.Group || !result.Selfie;
+        if (result.Adult>=.90 || !coarse || !bike && !people) return score;
         double scale=640.0/Math.Max(decoder.OrientedPixelWidth,decoder.OrientedPixelHeight);
         int width=Math.Max(1,(int)(decoder.OrientedPixelWidth*scale));
         int height=Math.Max(1,(int)(decoder.OrientedPixelHeight*scale));
         var pixels=Pixels(decoder,width,height);
-        result.Motorcycle=Math.Max(result.Motorcycle,models.MotorcycleScore(pixels,width,height));
+        if (bike) result.Motorcycle=Math.Max(result.Motorcycle,models.MotorcycleScore(pixels,width,height));
         token.ThrowIfCancellationRequested();
-        if (faces==null) faces=Finish(FaceDetector.CreateAsync());
-        using (var bitmap=Bitmap(pixels,width,height))
+        if (people && faces==null) faces=Finish(FaceDetector.CreateAsync());
+        if (people) using (var bitmap=Bitmap(pixels,width,height))
         using (var gray=SoftwareBitmap.Convert(bitmap,BitmapPixelFormat.Gray8)) {
             var detected=Finish(faces.DetectFacesAsync(gray));
             result.Group |= detected.Count>=2;
             result.Selfie |= detected.Any(face=>face.FaceBox.Width>=Math.Min(width,height)*.32);
         }
         if (photo) result.Sensitive |= Ocr(decoder);
+        return score;
     }
 
     public void Dispose() { if (models!=null) models.Dispose(); }
