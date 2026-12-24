@@ -27,4 +27,4 @@ One person (the owner) backing up a personal Windows PC — photos, videos, docu
 **Out of scope:** cloud sync, encryption of the catalog, deleting originals automatically.
 
 ## Status
-Version 0.9.0; releases are the `v*` tags on GitHub — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the Forge catalog. Earlier history: WPF previews (up to 0.27) (see `../docs/`).
+Version 0.9.1; releases are the `v*` tags on GitHub — Rust + egui desktop over the C# engine; released on GitHub (`SpyridonLaz/bitburrow`) and listed in the Forge catalog. Earlier history: WPF previews (up to 0.27) (see `../docs/`).

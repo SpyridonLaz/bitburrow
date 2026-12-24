@@ -9,7 +9,6 @@ use model::*;
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    path::Path,
     time::{Duration, Instant},
 };
 
@@ -72,6 +71,8 @@ struct Desktop {
     scan_errors: u64,
     /// Last undoable catalog edit: toast text, the files as they were before, when it happened.
     undo: Option<Undo>,
+    /// What came of opening or showing a file, shown over the page: the status bar is taken during a task.
+    notice: Option<(String, Instant)>,
     /// Profile index a location dialog (rename/remove) acts on.
     target: usize,
     /// Dialog shown on the previous frame; Enter is ignored on the frame a dialog opens.
@@ -825,27 +826,48 @@ impl Desktop {
             .map(|&i| self.files[i].clone())
             .collect()
     }
-    /// Double-click on a file. Works during a scan or backup too: it changes nothing in the catalog.
-    fn open_file(&mut self, id: usize) {
-        let Some(f) = self.files.get(id) else { return };
-        let done = match f.opening(self.reveal) {
-            Opening::Refuse(why) => {
-                self.status = why.into();
-                return;
-            }
-            _ if !Path::new(&f.path).is_file() => {
-                self.status = "The file isn't there any more, or its drive is not connected.".into();
-                return;
-            }
-            Opening::Open => open_with_windows(&f.path),
-            Opening::Show => {
-                self.status = "Programs and scripts aren't started from here. The file is selected in Explorer.".into();
-                show_in_explorer(&f.path)
-            }
-        };
-        if !done {
-            self.status = "Windows couldn't open this file.".into()
+    fn say(&mut self, text: &str) {
+        self.notice = (!text.is_empty()).then(|| (text.into(), Instant::now()))
+    }
+    /// The file on disk behind an entry and whether it is a protected backup copy, or None after saying why.
+    /// A backup copy is made read-only before anything else gets to it: a changed one can't be restored.
+    fn locate(&mut self, id: usize) -> Option<(std::path::PathBuf, bool)> {
+        let f = self.files.get(id)?;
+        if f.private() && !self.reveal {
+            self.say("Switch on Explicit previews with the eye in File details first, then try again.");
+            return None;
         }
+        let Some(path) = f.location(&self.profile().root) else {
+            self.say("Neither the original nor a backup copy can be found. Is the drive connected?");
+            return None;
+        };
+        let protected = path != std::path::Path::new(&f.path) && protect(&path);
+        Some((path, protected))
+    }
+    /// Double-click or Open File: the original, or the backup copy when the original is gone.
+    /// Works during a scan or backup too: it changes nothing in the catalog.
+    fn open_file(&mut self, id: usize) {
+        let Some((path, protected)) = self.locate(id) else { return };
+        let (start, note) = opening(&path, &self.files[id].path, protected);
+        let done = if start { open_with_windows(&path) } else { show_in_explorer(&path) };
+        self.say(if done { note } else { "Windows couldn't open this file." })
+    }
+    fn show_file(&mut self, id: usize) {
+        if let Some((path, _)) = self.locate(id)
+            && !show_in_explorer(&path)
+        {
+            self.say("Explorer couldn't be opened.")
+        }
+    }
+    /// The paths of the selected files, one per line. A single one is the file that Open File would open.
+    fn selected_paths(&self) -> String {
+        let root = &self.profile().root;
+        if self.selected.len() == 1
+            && let Some(path) = self.selected.first().and_then(|&i| self.files[i].location(root))
+        {
+            return path.to_string_lossy().into_owned();
+        }
+        self.selected.iter().map(|&i| self.files[i].listed_path(root)).collect::<Vec<_>>().join("\r\n")
     }
     fn apply_action(&mut self, ctx: &Context) {
         let action = std::mem::take(&mut self.action);
@@ -1674,6 +1696,7 @@ impl Desktop {
 }
 fn setup(ctx: &Context) {
     ctx.set_theme(Theme::Light);
+    ctx.options_mut(|o| o.input_options.max_double_click_delay = double_click_time());
     let mut fonts = FontDefinitions::default();
     let folder = known_folder(&windows_sys::Win32::UI::Shell::FOLDERID_Fonts);
     if let Some(dir) = &folder
@@ -2681,28 +2704,38 @@ mod tests {
         assert_eq!(d.changes.root, "C:\\another-no-such-root");
     }
 
-    // --- Double-click. Only files that are not there or are refused: anything else would open on screen.
-    const GONE: &str = "The file isn't there any more, or its drive is not connected.";
-    #[test]
-    fn open_file_ignores_an_id_that_is_not_listed() {
-        let mut d = auto_desk();
-        d.status = "before".into();
-        d.open_file(0);
-        d.files = vec![found("C:\\bitburrow-test-no-such-root\\a.jpg", "h", "Images")];
-        d.open_file(1);
-        assert_eq!(d.status, "before");
+    // --- Double-click, Open File, Show file in Explorer, Copy path.
+    // open_file and show_file only get files that are not there or are refused: anything else would open on screen.
+    const NEITHER: &str = "Neither the original nor a backup copy can be found. Is the drive connected?";
+    /// The notice over the page, or nothing.
+    fn said(d: &Desktop) -> &str {
+        d.notice.as_ref().map_or("", |n| n.0.as_str())
     }
     #[test]
-    fn open_file_says_when_the_file_is_missing() {
+    fn open_and_show_ignore_an_id_that_is_not_listed() {
+        let mut d = auto_desk();
+        d.say("before");
+        d.open_file(0);
+        d.show_file(0);
+        d.files = vec![found("C:\\bitburrow-test-no-such-root\\a.jpg", "h", "Images")];
+        d.open_file(1);
+        d.show_file(1);
+        assert_eq!(said(&d), "before");
+    }
+    #[test]
+    fn open_and_show_say_when_neither_file_can_be_found() {
         let mut d = auto_desk();
         d.files = vec![
             found("C:\\bitburrow-test-no-such-root\\a.jpg", "a", "Images"),
             found("C:\\bitburrow-test-no-such-root\\b.exe", "b", "Software"),
         ];
         for id in [0, 1] {
-            d.status.clear();
+            d.say("");
             d.open_file(id);
-            assert_eq!(d.status, GONE);
+            assert_eq!(said(&d), NEITHER);
+            d.say("");
+            d.show_file(id);
+            assert_eq!((said(&d), d.status.as_str()), (NEITHER, ""));
         }
     }
     #[test]
@@ -2710,23 +2743,153 @@ mod tests {
         let mut d = auto_desk();
         d.files = vec![found(&std::env::temp_dir().to_string_lossy(), "a", "Generic")];
         d.open_file(0);
-        assert_eq!(d.status, GONE);
+        assert_eq!(said(&d), NEITHER);
     }
     #[test]
-    fn open_file_reports_why_it_refuses_without_naming_the_file() {
+    fn open_and_show_refuse_an_explicit_file_without_naming_it() {
         let mut d = auto_desk();
         d.files = vec![found("C:\\bitburrow-test-no-such-root\\secretname.mp4", "a", "Explicit")];
-        d.open_file(0);
-        assert!(d.status.contains("Explicit previews") && !d.status.contains("secretname"), "{}", d.status);
+        for act in [Desktop::open_file, Desktop::show_file] {
+            d.say("");
+            act(&mut d, 0);
+            assert!(said(&d).contains("Explicit previews") && !said(&d).contains("secretname"), "{}", said(&d));
+        }
         d.reveal = true;
         d.open_file(0);
-        assert_eq!(d.status, GONE);
+        assert_eq!((said(&d), d.status.as_str()), (NEITHER, ""));
+    }
+    #[test]
+    fn say_with_no_text_clears_the_notice() {
+        let mut d = auto_desk();
+        d.say("before");
+        d.say("");
+        assert!(d.notice.is_none());
+    }
+    #[test]
+    fn locate_gives_an_explicit_file_only_with_previews_on() {
+        let tmp = Scratch::new();
+        let path = tmp.file("secretname.mp4");
+        let mut d = auto_desk();
+        d.files = vec![found(&path, "a", "Explicit")];
+        assert_eq!(d.locate(0), None);
+        d.reveal = true;
+        assert_eq!(d.locate(0), Some((path.into(), false)));
+    }
+    #[test]
+    fn locate_finds_the_backup_copy_inside_the_current_burrow() {
+        let tmp = Scratch::new();
+        let copy = tmp.file(".bitburrow\\Backup\\a.txt");
+        let mut d = auto_desk();
+        d.profiles[0].root = tmp.0.to_string_lossy().into_owned();
+        let mut file = found("C:\\bitburrow-test-no-such-root\\a.txt", "a", "Documents");
+        (file.target, file.verified, file.removed) = (".bitburrow\\Backup\\a.txt".into(), true, true);
+        d.files = vec![file];
+        assert_eq!(d.locate(0), Some((copy.into(), true)));
+    }
+    fn read_only(path: &str) -> bool {
+        std::fs::metadata(path).unwrap().permissions().readonly()
+    }
+    /// A listed file with its original and its backup copy in `tmp`, which is also the burrow.
+    fn with_copy(tmp: &Scratch, category: &str) -> (Desktop, String, String) {
+        let original = tmp.file("source\\a.txt");
+        let copy = tmp.file(".bitburrow\\Backup\\a.txt");
+        let mut d = auto_desk();
+        d.profiles[0].root = tmp.0.to_string_lossy().into_owned();
+        let mut file = found(&original, "a", category);
+        (file.target, file.verified) = (".bitburrow\\Backup\\a.txt".into(), true);
+        d.files = vec![file];
+        (d, original, copy)
+    }
+    #[test]
+    fn locate_never_makes_an_original_read_only() {
+        let tmp = Scratch::new();
+        let (mut d, original, copy) = with_copy(&tmp, "Documents");
+        assert_eq!(d.locate(0), Some((original.clone().into(), false)));
+        assert!(!read_only(&original) && !read_only(&copy));
+    }
+    #[test]
+    fn locate_makes_the_backup_copy_read_only_each_time_without_changing_it() {
+        for removed in [false, true] {
+            let tmp = Scratch::new();
+            let (mut d, original, copy) = with_copy(&tmp, "Documents");
+            d.files[0].removed = removed;
+            if !removed {
+                std::fs::remove_file(&original).unwrap();
+            }
+            let date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(981_173_106);
+            std::fs::File::options().write(true).open(&copy).unwrap().set_modified(date).unwrap();
+            for _ in 0..2 {
+                assert_eq!(d.locate(0), Some((copy.clone().into(), true)), "removed {removed}");
+                assert!(read_only(&copy));
+            }
+            assert!(std::fs::write(&copy, b"changed").is_err());
+            assert_eq!(std::fs::read(&copy).unwrap(), b"test");
+            assert_eq!(std::fs::metadata(&copy).unwrap().modified().unwrap(), date);
+            // A removed file's old path may hold another file by now: it stays as it is.
+            assert!(!removed || !read_only(&original));
+        }
+    }
+    #[test]
+    fn a_refused_explicit_file_keeps_its_backup_copy_as_it_was() {
+        let tmp = Scratch::new();
+        let (mut d, original, copy) = with_copy(&tmp, "Explicit");
+        std::fs::remove_file(original).unwrap();
+        assert_eq!(d.locate(0), None);
+        d.open_file(0); // refused: nothing opens
+        d.show_file(0);
+        assert!(!read_only(&copy));
+        d.reveal = true;
+        assert_eq!(d.locate(0), Some((copy.clone().into(), true)));
+        assert!(read_only(&copy));
+    }
+    #[test]
+    fn copy_path_changes_no_read_only_setting() {
+        let tmp = Scratch::new();
+        let (mut d, original, copy) = with_copy(&tmp, "Documents");
+        d.selected = [0].into();
+        assert_eq!(d.selected_paths(), original);
+        std::fs::remove_file(&original).unwrap();
+        assert_eq!(d.selected_paths(), copy);
+        d.files[0].removed = true;
+        assert_eq!(d.selected_paths(), copy);
+        assert!(!read_only(&copy));
     }
 
-    // --- Double-click on a row, as pointer events into a drawn page. The file is removed, so it is refused.
-    /// Draws one frame at `time` with `events` and returns where `name` is written, if it is.
-    fn frame(ctx: &Context, d: &mut Desktop, time: f64, events: Vec<eframe::egui::Event>, name: &str) -> Option<eframe::egui::Pos2> {
-        use eframe::egui::{Pos2, RawInput, Rect, Shape, vec2};
+    #[test]
+    fn selected_paths_puts_each_selected_file_on_its_own_line() {
+        let mut d = auto_desk();
+        let mut gone = found("C:\\bitburrow-test-no-such-root\\s\\b.mp4", "b", "Explicit");
+        (gone.target, gone.verified, gone.removed) = (".bitburrow\\Backup\\b.mp4".into(), true, true);
+        d.files = vec![
+            found("C:\\bitburrow-test-no-such-root\\s\\a.txt", "a", "Documents"),
+            gone,
+            found("C:\\bitburrow-test-no-such-root\\s\\not-selected.txt", "c", "Documents"),
+        ];
+        assert_eq!(d.selected_paths(), "");
+        d.selected = [0, 1].into();
+        assert_eq!(d.selected_paths(), format!("C:\\bitburrow-test-no-such-root\\s\\a.txt\r\n{ROOT}\\.bitburrow\\Backup\\b.mp4"));
+    }
+
+    #[test]
+    fn a_single_selected_file_copies_the_path_that_open_file_would_use() {
+        let tmp = Scratch::new();
+        let copy = tmp.file(".bitburrow\\Backup\\a.txt");
+        let mut d = auto_desk();
+        d.profiles[0].root = tmp.0.to_string_lossy().into_owned();
+        let mut file = found("C:\\bitburrow-test-no-such-root\\a.txt", "a", "Documents");
+        (file.target, file.verified) = (".bitburrow\\Backup\\a.txt".into(), true); // missing, not marked removed
+        d.files = vec![file];
+        d.selected = [0].into();
+        assert_eq!(d.selected_paths(), copy);
+        std::fs::remove_file(&copy).unwrap();
+        assert_eq!(d.selected_paths(), "C:\\bitburrow-test-no-such-root\\a.txt");
+    }
+
+    // --- Rows, as pointer events into a drawn page. No file listed here exists, so nothing can open.
+    use eframe::egui::{Modifiers, OutputCommand, PointerButton, Pos2};
+    /// Draws one frame at `time` with `events`; returns where `name` is written, and what went to the system.
+    fn draw_frame(ctx: &Context, d: &mut Desktop, time: f64, events: Vec<eframe::egui::Event>, name: &str) -> (Option<Pos2>, Vec<OutputCommand>) {
+        use eframe::egui::{RawInput, Rect, Shape, vec2};
         fn find(s: &Shape, name: &str) -> Option<Rect> {
             match s {
                 Shape::Text(t) if t.galley.text() == name => Some(t.galley.rect.translate(t.pos.to_vec2())),
@@ -2743,64 +2906,240 @@ mod tests {
         let mut out = ctx.run_ui(input, |ui| d.draw(ui));
         out.textures_delta.set.clear();
         out.textures_delta.free.clear();
-        out.shapes.iter().find_map(|c| find(&c.shape, name)).map(|r| r.center())
+        let at = out.shapes.iter().find_map(|c| find(&c.shape, name)).map(|r| r.center());
+        (at, out.platform_output.commands)
     }
-    /// Collect files listing one removed file, and where its row is.
-    fn row_page() -> (Context, Desktop, eframe::egui::Pos2) {
+    fn frame(ctx: &Context, d: &mut Desktop, time: f64, events: Vec<eframe::egui::Event>, name: &str) -> Option<Pos2> {
+        draw_frame(ctx, d, time, events, name).0
+    }
+    const ROW: &str = "C:\\bitburrow-test-no-such-root\\row-folder\\gone-row.txt";
+    const FOLDER: &str = "row-folder";
+    const OTHER: &str = "C:\\bitburrow-test-no-such-root\\row-folder\\other-row.txt";
+    /// Collect files listing these removed files, and where the row or folder `name` is.
+    fn page(paths: &[&str], busy: bool, name: &str) -> (Context, Desktop, Pos2) {
         let ctx = Context::default();
         setup(&ctx);
         let mut d = auto_desk();
         d.collect = true;
         d.filter = "General".into();
-        let mut file = found("C:\\bitburrow-test-no-such-root\\gone-row.txt", "h", "Documents");
-        (file.removed, file.verified) = (true, true);
-        d.files = vec![file];
+        d.files = paths
+            .iter()
+            .map(|p| {
+                let mut file = found(p, p, "Documents");
+                (file.removed, file.verified) = (true, true);
+                file.root = ROOT.into();
+                file
+            })
+            .collect();
         d.choices = choices(&d.files, &[]);
         d.reset_tree();
         d.tree.expand("", &mut d.fold, true);
         d.refresh_rows();
+        if busy {
+            d.task = Some(fake(serde_json::json!({"cmd":"scan"})).0);
+        }
         let mut at = None;
         for pass in 0..3 {
-            at = frame(&ctx, &mut d, 1. + 0.05 * pass as f64, vec![], "gone-row.txt");
+            at = frame(&ctx, &mut d, 1. + 0.05 * pass as f64, vec![], name);
         }
-        (ctx, d, at.expect("the file row is drawn"))
+        (ctx, d, at.expect("the row is drawn"))
     }
-    fn click(ctx: &Context, d: &mut Desktop, at: eframe::egui::Pos2, time: f64, modifiers: eframe::egui::Modifiers) {
-        use eframe::egui::{Event, PointerButton};
-        let button = |pressed| Event::PointerButton { pos: at, button: PointerButton::Primary, pressed, modifiers };
-        d.status = "before".into();
-        for (step, event) in [Event::ModifiersChanged(modifiers), Event::PointerMoved(at), button(true), button(false)].into_iter().enumerate() {
-            frame(ctx, d, time + 0.02 * step as f64, vec![event], "");
-        }
+    fn row_page() -> (Context, Desktop, Pos2) {
+        page(&[ROW], false, "gone-row.txt")
+    }
+    fn press(ctx: &Context, d: &mut Desktop, at: Pos2, time: f64, button: PointerButton, modifiers: Modifiers) -> Vec<OutputCommand> {
+        use eframe::egui::Event;
+        let event = |pressed| Event::PointerButton { pos: at, button, pressed, modifiers };
+        (d.status, d.notice) = ("before".into(), None);
+        let steps = [Event::ModifiersChanged(modifiers), Event::PointerMoved(at), event(true), event(false)];
+        let out = steps.into_iter().enumerate().flat_map(|(step, e)| draw_frame(ctx, d, time + 0.02 * step as f64, vec![e], "").1).collect();
+        assert_eq!(d.status, "before", "these messages stay out of the status bar");
+        out
+    }
+    fn click(ctx: &Context, d: &mut Desktop, at: Pos2, time: f64, modifiers: Modifiers) {
+        press(ctx, d, at, time, PointerButton::Primary, modifiers);
+    }
+    /// Right-clicks at `at`, then says where each of `names` is written in the menu.
+    fn right_click<const N: usize>(ctx: &Context, d: &mut Desktop, at: Pos2, names: [&str; N]) -> [Option<Pos2>; N] {
+        press(ctx, d, at, 5., PointerButton::Secondary, Modifiers::NONE);
+        frame(ctx, d, 5.2, vec![], "");
+        let mut pass = 0.;
+        names.map(|name| {
+            pass += 1.;
+            frame(ctx, d, 5.2 + 0.05 * pass, vec![], name)
+        })
     }
     #[test]
-    fn double_clicking_a_row_of_a_removed_file_says_the_original_is_gone() {
+    fn double_clicking_a_file_row_tries_to_open_it() {
         let (ctx, mut d, at) = row_page();
-        let none = eframe::egui::Modifiers::NONE;
-        click(&ctx, &mut d, at, 5., none);
+        click(&ctx, &mut d, at, 5., Modifiers::NONE);
         assert!(d.selected.contains(&0), "the first click reaches the row");
-        assert_eq!(d.status, "before", "a single click opens nothing");
-        click(&ctx, &mut d, at, 5.1, none);
-        assert!(d.status.contains("original is gone"), "{}", d.status);
+        assert_eq!(said(&d), "", "a single click opens nothing");
+        click(&ctx, &mut d, at, 5.1, Modifiers::NONE);
+        assert_eq!(said(&d), NEITHER);
     }
     #[test]
     fn two_slow_clicks_on_a_row_are_not_a_double_click() {
         let (ctx, mut d, at) = row_page();
+        ctx.options_mut(|o| o.input_options.max_double_click_delay = 0.48);
         for time in [5., 7.] {
-            click(&ctx, &mut d, at, time, eframe::egui::Modifiers::NONE);
-            assert_eq!(d.status, "before");
+            click(&ctx, &mut d, at, time, Modifiers::NONE);
+            assert_eq!(said(&d), "");
         }
     }
     #[test]
+    fn the_double_click_delay_setting_decides_how_slow_a_double_click_may_be() {
+        for (delay, message) in [(0.3, ""), (0.48, NEITHER)] {
+            let (ctx, mut d, at) = row_page();
+            ctx.options_mut(|o| o.input_options.max_double_click_delay = delay);
+            click(&ctx, &mut d, at, 5., Modifiers::NONE);
+            click(&ctx, &mut d, at, 5.4, Modifiers::NONE);
+            assert_eq!(said(&d), message, "{delay}");
+        }
+    }
+    #[test]
+    fn setup_takes_the_double_click_delay_from_windows() {
+        let ctx = Context::default();
+        setup(&ctx);
+        assert_eq!(ctx.options(|o| o.input_options.max_double_click_delay), double_click_time());
+    }
+    #[test]
     fn double_clicking_a_row_with_ctrl_or_shift_only_selects() {
-        use eframe::egui::Modifiers;
         for modifiers in [Modifiers::CTRL, Modifiers::SHIFT] {
             let (ctx, mut d, at) = row_page();
             for time in [5., 5.1] {
                 click(&ctx, &mut d, at, time, modifiers);
-                assert_eq!(d.status, "before", "{modifiers:?}");
+                assert_eq!(said(&d), "", "{modifiers:?}");
             }
         }
+    }
+    #[test]
+    fn open_and_show_in_the_menu_of_a_file_row_act_on_that_file() {
+        for entry in ["Open File", "Show file in Explorer"] {
+            let (ctx, mut d, at) = row_page();
+            let [item] = right_click(&ctx, &mut d, at, [entry]);
+            click(&ctx, &mut d, item.expect(entry), 6., Modifiers::NONE);
+            assert_eq!(said(&d), NEITHER, "{entry}");
+        }
+    }
+    #[test]
+    fn copy_path_in_the_menu_puts_the_path_on_the_clipboard() {
+        let (ctx, mut d, at) = row_page();
+        let [item] = right_click(&ctx, &mut d, at, ["Copy path"]);
+        let out = press(&ctx, &mut d, item.expect("Copy path"), 6., PointerButton::Primary, Modifiers::NONE);
+        assert_eq!(out, [OutputCommand::CopyText(ROW.into())]);
+        assert_eq!(said(&d), "Path copied.");
+    }
+    #[test]
+    fn with_two_files_selected_open_and_show_are_disabled_and_both_paths_are_copied() {
+        for entry in ["Open File", "Show file in Explorer", "Copy 2 paths"] {
+            let (ctx, mut d, at) = page(&[ROW, OTHER], false, "gone-row.txt");
+            d.selected = [0, 1].into();
+            let [item] = right_click(&ctx, &mut d, at, [entry]);
+            let out = press(&ctx, &mut d, item.expect(entry), 6., PointerButton::Primary, Modifiers::NONE);
+            if entry == "Copy 2 paths" {
+                assert_eq!(out, [OutputCommand::CopyText(format!("{ROW}\r\n{OTHER}"))]);
+                assert_eq!(said(&d), "Paths copied.");
+            } else {
+                assert_eq!((said(&d), out.len()), ("", 0), "{entry}");
+            }
+        }
+    }
+    #[test]
+    fn the_file_entries_stay_in_the_menu_while_a_task_runs() {
+        for entry in ["Open File", "Show file in Explorer", "Copy path"] {
+            let (ctx, mut d, at) = page(&[ROW], true, "gone-row.txt");
+            let [item, busy, backup] = right_click(&ctx, &mut d, at, [entry, "Operation in progress", "Back up 1 file"]);
+            assert!(busy.is_some() && backup.is_none(), "{entry}");
+            click(&ctx, &mut d, item.expect(entry), 6., Modifiers::NONE);
+            assert_eq!(said(&d), if entry == "Copy path" { "Path copied." } else { NEITHER }, "{entry}");
+        }
+    }
+    #[test]
+    fn a_folder_row_has_no_file_entries_in_its_menu() {
+        let (ctx, mut d, at) = page(&[ROW], false, FOLDER);
+        let [open, show, copy, own] = right_click(&ctx, &mut d, at, ["Open File", "Show file in Explorer", "Copy path", "Copy to"]);
+        assert!(own.is_some(), "the folder menu is open");
+        assert_eq!((open, show, copy), (None, None, None));
+    }
+    #[test]
+    fn the_menu_acts_on_the_selected_file_after_a_scan_moves_another_into_its_row() {
+        const NEW: &str = "C:\\bitburrow-test-no-such-root\\row-folder\\aaa-new.txt";
+        for entry in ["Open File", "Show file in Explorer"] {
+            let (ctx, mut d, at) = row_page();
+            right_click(&ctx, &mut d, at, [entry]);
+            let listed: Vec<FileItem> = [NEW, ROW]
+                .map(|p| {
+                    let mut file = found(p, p, "Documents");
+                    (file.root, file.removed, file.verified) = (ROOT.into(), true, true);
+                    file
+                })
+                .into();
+            let (mut task, replies, _) = fake(serde_json::json!({"cmd":"scan"}));
+            task.result = listed;
+            replies.send(exit()).unwrap();
+            d.task = Some(task);
+            d.receive(&ctx);
+            d.task = None; // whatever follows a scan: no engine is beside the test binary
+            assert_eq!(frame(&ctx, &mut d, 5.6, vec![], "aaa-new.txt").map(|p| p.y), Some(at.y), "the new file took the row");
+            assert_eq!(d.selected, [1].into(), "the selection followed the file");
+            // Both files are missing; this tells them apart: the new one would be refused as Explicit.
+            d.files[0].category = "Explicit".into();
+            let item = frame(&ctx, &mut d, 5.7, vec![], entry).expect("the menu is still open");
+            click(&ctx, &mut d, item, 6., Modifiers::NONE);
+            assert_eq!(said(&d), NEITHER, "{entry}");
+        }
+    }
+
+    // --- The notice over the page.
+    #[test]
+    fn the_notice_is_drawn_while_a_task_runs_and_outlasts_its_end() {
+        let (ctx, mut d, at) = page(&[ROW], true, "gone-row.txt");
+        click(&ctx, &mut d, at, 5., Modifiers::NONE);
+        click(&ctx, &mut d, at, 5.1, Modifiers::NONE);
+        assert!(d.task.is_some());
+        assert!(frame(&ctx, &mut d, 5.3, vec![], NEITHER).is_some(), "drawn during the task");
+        let (mut task, replies, _) = fake(serde_json::json!({"cmd":"scan"}));
+        replies.send(exit()).unwrap();
+        task.result = d.files.clone();
+        d.task = Some(task);
+        d.receive(&ctx);
+        d.task = None;
+        assert!(frame(&ctx, &mut d, 5.4, vec![], NEITHER).is_some(), "still drawn after the scan");
+    }
+    #[test]
+    fn the_notice_sits_above_the_undo_toast() {
+        let (ctx, mut d, _) = row_page();
+        d.say("note");
+        let low = frame(&ctx, &mut d, 2., vec![], "note").expect("drawn");
+        d.undo = Some(Undo { text: "Renamed".into(), files: vec![], at: 2. });
+        let high = frame(&ctx, &mut d, 2.1, vec![], "note").expect("drawn");
+        assert!(high.y < low.y - 40., "{high:?} {low:?}");
+    }
+    /// Draws a frame with the notice said `age` seconds ago; says whether it is still drawn and how old it now is.
+    fn aged(age: u64, focused: bool) -> (bool, Option<u64>) {
+        let (ctx, mut d, _) = row_page();
+        d.notice = Some(("note".into(), seconds_ago(age).unwrap()));
+        let input = eframe::egui::RawInput {
+            screen_rect: Some(eframe::egui::Rect::from_min_size(Pos2::ZERO, eframe::egui::vec2(1210., 830.))),
+            time: Some(2.),
+            focused,
+            ..Default::default()
+        };
+        let mut out = ctx.run_ui(input, |ui| d.draw(ui));
+        out.textures_delta.set.clear();
+        out.textures_delta.free.clear();
+        let drawn = out.shapes.iter().any(|c| matches!(&c.shape, eframe::egui::Shape::Text(t) if t.galley.text() == "note"));
+        (drawn, d.notice.map(|n| n.1.elapsed().as_secs()))
+    }
+    #[test]
+    fn the_notice_goes_after_8_seconds_in_front() {
+        assert_eq!(aged(7, true), (true, Some(7)));
+        assert_eq!(aged(8, true), (false, None));
+    }
+    #[test]
+    fn the_notice_is_kept_and_its_time_restarts_while_the_window_is_not_in_front() {
+        assert_eq!(aged(60, false), (true, Some(0)));
     }
 
     // --- The minute check's clock. A context that runs no frames: its time never moves, as in the tray.

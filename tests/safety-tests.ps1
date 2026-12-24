@@ -528,6 +528,56 @@ try{
   Check ((Test-Path $goneCopy) -and (At (Entries $r) $gone).removed) 'clean keeps the copy and entry of a user-deleted file'
   }
 
+  if(Mine 5){
+  '# backup copies made read-only (the app does that when it opens or shows one)'
+  function Frozen($p){ (Get-Item -LiteralPath $p -Force).IsReadOnly }
+  function Freeze($fx,$entries){ foreach($x in $entries){ $c=CopyOf $fx $x; (Get-Item -LiteralPath $c -Force).IsReadOnly=$true; $c } }
+  $fx=New-Fx 'a.txt','sub\b.txt'
+  $a=Join-Path $fx.src 'a.txt'; $b=Join-Path $fx.src 'sub\b.txt'
+  $e=Prepare $fx; $textA=Text $a; $textB=Text $b
+  $copies=@(Freeze $fx $e)
+  foreach($how in @{},@{quick=$true}){
+    $r=Scan $fx $how; $s=Entries $r; $w=if($how.quick){'quick'}else{'full'}
+    Check ((Err $r) -eq '' -and @($s|Where-Object{$_.verified -and !$_.removed -and $_.target -eq (At $e $_.path).target}).Count -eq 2) "read-only copies: a $w scan keeps the entries verified"
+  }
+  $r=Copy-Files $fx (Load $fx); $m=Msg $r 'copied'
+  Check ((Err $r) -eq '' -and $m.failedCount -eq 0 -and @(Backups $fx).Count -eq 2 -and @((Load $fx)|Where-Object{$_.verified}).Count -eq 2) 'read-only copies: backing up the same content again works and adds no file'
+  Put $a 'changed'; $old=CopyOf $fx (At $e $a)
+  $r=BackUp $fx (Entries (Scan $fx)); $x=At (Load $fx) $a
+  Check ((Err $r) -eq '' -and (Msg $r 'copied').failedCount -eq 0 -and $x.verified -and $x.target -like '*a (1).txt' -and (Text (CopyOf $fx $x)) -ceq 'changed') 'read-only copy: a changed source gets its numbered copy'
+  Check ((Text $old) -ceq $textA -and (Frozen $old)) 'read-only copy: the older version is left as it was'
+  $copies=@(Freeze $fx (Load $fx))
+  Remove-Item $a; Remove-Item (Split-Path $b) -Recurse
+  $s=Entries (Scan $fx)
+  $out=Join-Path $fx.base 'out'; New-Item -ItemType Directory $out|Out-Null
+  foreach($to in $out,''){
+    $r=Restore $fx $s $to; $m=Msg $r 'restored'; $w=if($to){'to another folder'}else{'put back'}
+    $into=if($to){$to}else{$fx.src}
+    Check ((Err $r) -eq '' -and $m.restored -eq 2 -and $m.failedCount -eq 0 -and (Text "$into\a.txt") -ceq 'changed' -and (Text "$into\sub\b.txt") -ceq $textB) "read-only copies: restore $w works"
+    Check (!(Frozen "$into\a.txt") -and !(Frozen "$into\sub\b.txt")) "read-only copies: the files restored $w are not read-only"
+  }
+  Check (@($copies|Where-Object{Frozen $_}).Count -eq 2) 'read-only copies: restoring leaves the copies read-only'
+
+  $fx=New-Fx 'clean.txt'; $p=Join-Path $fx.src 'clean.txt'; $text=Text $p
+  $e=Prepare $fx; $copy=Freeze $fx $e
+  $k=Msg (Run (Req $fx 'cleancheck')) 'cleancheck'
+  $r=Run (Req $fx 'clean' @{files=@($k.files)})
+  Check ($k.ready -eq 1 -and $k.blockedCount -eq 0 -and (Msg $r 'cleaned').deleted -eq 1 -and !(Test-Path $p) -and (Text $copy) -ceq $text -and (Frozen $copy)) 'read-only copy: cleanup deletes the original and keeps the copy'
+  $x=At (Load $fx) $p; $x.category='Explicit';$x.reason='Manual'; $r=Edit $fx $x; $x=At (Load $fx) $p
+  Check ((Err $r) -eq '' -and $x.category -eq 'Explicit' -and $x.removed -and $x.target -eq $e[0].target -and (Text $copy) -ceq $text) 'read-only copy: a Backup only file can be marked Explicit and keeps its copy'
+
+  $fx=New-Fx 'mark.txt'; $p=Join-Path $fx.src 'mark.txt'; $text=Text $p
+  $e=Prepare $fx; $copy=Freeze $fx $e
+  $x=At $e $p; $x.category='Explicit';$x.reason='Manual'; $r=Edit $fx $x
+  $c=Copy-Files $fx (Load $fx) $true; $x=At (Load $fx) $p
+  Check ((Err $r) -eq '' -and (Err $c) -eq '' -and (Msg $c 'copied').failedCount -eq 0 -and $x.verified -and $x.target -like '.bitburrow\Backup\Explicit\*' -and (Text (CopyOf $fx $x)) -ceq $text -and (Text $copy) -ceq $text) 'read-only copy: marking the file Explicit and backing it up works'
+
+  $null=Freeze $fx @($x)
+  $r=Run @{cmd='retire';root=$fx.root}
+  $kept=@(Get-ChildItem (Join-Path $fx.root 'BitBurrow files') -Recurse -File -Force)
+  Check ((Err $r) -eq '' -and (Msg $r 'done') -and !(Test-Path (Join-Path $fx.root '.bitburrow')) -and $kept.Count -eq 2 -and @($kept|Where-Object{(Text $_.FullName) -ceq $text -and $_.IsReadOnly}).Count -eq 2) 'read-only copies: removing the burrow works and keeps the files'
+  }
+
   if(Mine 4){
   '# unplugged drives'
   $fx=New-Fx 'here.txt'

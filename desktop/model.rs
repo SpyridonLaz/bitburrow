@@ -4,7 +4,7 @@ use std::{
     collections::{BTreeMap, BTreeSet},
     io::{BufRead, BufReader, Write},
     os::windows::process::CommandExt,
-    path::{Path, PathBuf},
+    path::{Component, Path, PathBuf},
     process::{Command, Stdio},
     sync::mpsc::{Receiver, Sender, channel},
     thread,
@@ -134,36 +134,60 @@ pub enum View {
     Collections,
     Explicit,
 }
-#[derive(Debug, PartialEq, Eq)]
-pub enum Opening {
-    /// In the program Windows uses for this type.
-    Open,
-    /// Only select it in Explorer: opening it would run or install something.
-    Show,
-    Refuse(&'static str),
-}
 /// File types that Windows runs, installs or follows somewhere else instead of showing them.
 const RUNS: &[&str] = &[
     "appinstaller", "application", "appref-ms", "appx", "appxbundle", "bat", "chm", "cmd", "com", "cpl", "diagcab", "dll", "exe", "gadget", "hta", "inf",
     "jar", "jnlp", "js", "jse", "lnk", "msc", "msi", "msix", "msixbundle", "msp", "msu", "pif", "ps1", "psm1", "py", "pyw", "pyz", "pyzw", "rb", "reg", "scf", "scr", "sct", "sh",
     "settingcontent-ms", "url", "vbe", "vbs", "vsto", "website", "ws", "wsf", "wsh", "xbap", "xll",
 ];
+/// Whether opening `path` would run or install something instead of showing it.
+pub fn runs(path: &Path) -> bool {
+    RUNS.contains(&path.extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase().as_str())
+}
+/// Marks a file as read-only, so that most programs can't save into it. Returns whether it is.
+pub fn protect(path: &Path) -> bool {
+    let Ok(meta) = std::fs::metadata(path) else { return false };
+    let mut permissions = meta.permissions();
+    if permissions.readonly() {
+        return true;
+    }
+    permissions.set_readonly(true);
+    std::fs::set_permissions(path, permissions).is_ok()
+}
+/// What opening `path` for an entry whose original is `source` does: whether to start its program
+/// (otherwise it is only selected in Explorer), and what to tell the user.
+/// `protected`: it is a backup copy that is read-only.
+pub fn opening(path: &Path, source: &str, protected: bool) -> (bool, &'static str) {
+    if runs(path) {
+        (false, "Programs and scripts aren't started from here. The file is selected in Explorer.")
+    } else if path == Path::new(source) {
+        (true, "")
+    } else if protected {
+        (true, "This is the backup copy, opened as read-only. To change it, save it under a new name in another folder.")
+    } else {
+        (true, "This is the backup copy. Don't save changes in it: a changed copy can't be restored.")
+    }
+}
+/// The longest pause between the clicks of a double-click, in seconds, as set in Windows.
+pub fn double_click_time() -> f64 {
+    unsafe { windows_sys::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime() as f64 / 1000. }
+}
 /// Opens a file with its default program, or lets the user pick one when there is none.
-pub fn open_with_windows(path: &str) -> bool {
+pub fn open_with_windows(path: &Path) -> bool {
+    use std::os::windows::ffi::OsStrExt;
     use windows_sys::Win32::UI::{Shell::ShellExecuteW, WindowsAndMessaging::SW_SHOWNORMAL};
-    let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
-    let file = wide(path);
+    let file: Vec<u16> = path.as_os_str().encode_wide().chain([0]).collect();
     let run = |verb: &[u16]| unsafe {
         let verb = if verb.is_empty() { std::ptr::null() } else { verb.as_ptr() };
         ShellExecuteW(std::ptr::null_mut(), verb, file.as_ptr(), std::ptr::null(), std::ptr::null(), SW_SHOWNORMAL) as isize
     };
     match run(&[]) {
-        31 => run(&wide("openas")) > 32, // no program for this type
+        31 => run(&"openas\0".encode_utf16().collect::<Vec<_>>()) > 32, // no program for this type
         code => code > 32,
     }
 }
-pub fn show_in_explorer(path: &str) -> bool {
-    Command::new("explorer").raw_arg(format!("/select,\"{path}\"")).spawn().is_ok()
+pub fn show_in_explorer(path: &Path) -> bool {
+    Command::new("explorer").raw_arg(format!("/select,\"{}\"", path.display())).spawn().is_ok()
 }
 impl FileItem {
     pub fn private(&self) -> bool {
@@ -176,17 +200,23 @@ impl FileItem {
     pub fn undetected(&self) -> bool {
         self.held() && self.reason.contains("Detection is off")
     }
-    /// What a double-click does. `reveal`: the user switched Explicit previews on.
-    pub fn opening(&self, reveal: bool) -> Opening {
-        // Never the backup copy: a program that saves into it would break the archive.
-        if self.removed {
-            return Opening::Refuse("The original is gone. Use Restore to get it back, then open it.");
+    /// The verified backup copy, inside the backup location `burrow`. It isn't checked on disk.
+    fn copy(&self, burrow: &str) -> Option<PathBuf> {
+        let inside = Path::new(&self.target).components().all(|c| matches!(c, Component::Normal(_)));
+        (self.restorable() && inside).then(|| Path::new(burrow).join(&self.target))
+    }
+    /// The file to open or show: the original, or its backup copy when the original can't be reached.
+    pub fn location(&self, burrow: &str) -> Option<PathBuf> {
+        // A removed file's old path may hold another file by now.
+        let original = (!self.removed).then(|| PathBuf::from(&self.path));
+        original.into_iter().chain(self.copy(burrow)).find(|p| p.is_file())
+    }
+    /// The path for the clipboard, without looking on the disk: a selection can hold thousands of files.
+    pub fn listed_path(&self, burrow: &str) -> String {
+        match self.copy(burrow) {
+            Some(copy) if self.removed => copy.to_string_lossy().into_owned(),
+            _ => self.path.clone(),
         }
-        if self.private() && !reveal {
-            return Opening::Refuse("Switch on Explicit previews with the eye in File details first, then double-click to open.");
-        }
-        let ext = Path::new(&self.path).extension().and_then(|e| e.to_str()).unwrap_or_default().to_lowercase();
-        if RUNS.contains(&ext.as_str()) { Opening::Show } else { Opening::Open }
     }
     pub fn restorable(&self) -> bool {
         self.verified && !self.target.is_empty()
@@ -1552,57 +1582,192 @@ mod tests {
         }
     }
 
-    // --- What a double-click does.
+    // --- Which file a double-click, Open File, Show file in Explorer and Copy path mean.
     fn clicked(path: &str, category: &str) -> FileItem {
         FileItem { path: path.into(), category: category.into(), ..Default::default() }
     }
     #[test]
-    fn double_click_opens_ordinary_files() {
+    fn ordinary_files_do_not_run() {
         for path in ["C:\\a\\photo.jpg", "C:\\a\\clip.MP4", "C:\\a\\letter.pdf", "C:\\a\\notes", "C:\\a\\setup.exe.txt", "C:\\a.exe\\notes"] {
-            assert_eq!(clicked(path, "Generic").opening(false), Opening::Open, "{path}");
+            assert!(!runs(Path::new(path)), "{path}");
         }
     }
     #[test]
-    fn double_click_only_shows_programs_and_scripts_in_any_letter_case() {
+    fn programs_and_scripts_run_in_any_letter_case() {
         for ext in ["exe", "msi", "bat", "cmd", "ps1", "lnk", "js", "py", "vbs", "jar", "reg", "scr", "url", "msix", "settingcontent-ms",
             "diagcab", "jnlp", "msu", "pyz", "pyzw", "sct", "vsto", "website", "xbap", "xll"] {
             for ext in [ext.to_string(), ext.to_uppercase()] {
-                assert_eq!(clicked(&format!("C:\\a\\x.{ext}"), "Software").opening(false), Opening::Show, "{ext}");
+                assert!(runs(Path::new(&format!("C:\\a\\x.{ext}"))), "{ext}");
             }
         }
     }
     #[test]
-    fn double_click_goes_by_the_real_file_name_not_the_alias() {
-        let mut file = clicked("C:\\a\\tool.exe", "Software");
-        file.alias = "holiday.jpg".into();
-        assert_eq!(file.opening(false), Opening::Show);
+    fn opening_starts_an_original_without_a_note() {
+        for protected in [false, true] {
+            assert_eq!(opening(Path::new("C:\\a\\photo.jpg"), "C:\\a\\photo.jpg", protected), (true, ""));
+        }
     }
     #[test]
-    fn double_click_opens_a_file_held_for_review() {
-        let mut file = clicked("C:\\a\\scan.jpg", "Images");
+    fn opening_a_read_only_backup_copy_says_to_save_elsewhere() {
+        let (start, note) = opening(Path::new("E:\\.bitburrow\\Backup\\photo.jpg"), "C:\\a\\photo.jpg", true);
+        assert!(start && note.contains("backup copy") && note.contains("read-only") && note.contains("new name in another folder"), "{note}");
+    }
+    #[test]
+    fn opening_a_backup_copy_that_is_not_read_only_warns_not_to_save_in_it() {
+        let (start, note) = opening(Path::new("E:\\.bitburrow\\Backup\\photo.jpg"), "C:\\a\\photo.jpg", false);
+        assert!(start && note.contains("Don't save") && note.contains("can't be restored") && !note.contains("read-only"), "{note}");
+    }
+    #[test]
+    fn opening_never_starts_a_program_or_script_original_or_copy() {
+        for (path, source) in [
+            ("C:\\a\\tool.exe", "C:\\a\\tool.exe"),
+            ("C:\\a\\Run.Ps1", "C:\\a\\Run.Ps1"),
+            ("E:\\.bitburrow\\Backup\\Tool.ExE", "C:\\a\\tool.exe"), // the copy of a removed program
+        ] {
+            for protected in [false, true] {
+                let (start, note) = opening(Path::new(path), source, protected);
+                assert!(!start && note.starts_with("Programs and scripts"), "{path} {protected}: {note}");
+            }
+        }
+    }
+    #[test]
+    fn protect_makes_a_file_read_only_and_leaves_its_bytes_and_date() {
+        let tmp = Scratch::new();
+        let path = PathBuf::from(tmp.file("a.txt"));
+        let date = std::time::UNIX_EPOCH + std::time::Duration::from_secs(981_173_106);
+        std::fs::File::options().write(true).open(&path).unwrap().set_modified(date).unwrap();
+        assert!(protect(&path));
+        assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
+        assert!(std::fs::write(&path, b"changed").is_err());
+        assert!(std::fs::File::options().append(true).open(&path).is_err());
+        assert_eq!(std::fs::read(&path).unwrap(), b"test");
+        assert_eq!(std::fs::metadata(&path).unwrap().modified().unwrap(), date);
+        assert!(protect(&path), "already read-only");
+        assert!(std::fs::metadata(&path).unwrap().permissions().readonly());
+    }
+    #[test]
+    fn protect_is_false_for_a_missing_file_and_creates_nothing() {
+        let tmp = Scratch::new();
+        let path = tmp.0.join("gone.txt");
+        assert!(!protect(&path));
+        assert!(!path.exists());
+    }
+    #[test]
+    fn scratch_removes_a_folder_that_holds_read_only_files() {
+        let tmp = Scratch::new();
+        let dir = tmp.0.clone();
+        assert!(protect(Path::new(&tmp.file("deep\\er\\a.txt"))));
+        drop(tmp);
+        assert!(!dir.exists());
+    }
+    #[test]
+    fn double_click_time_is_in_seconds_within_what_windows_allows() {
+        let t = double_click_time();
+        assert!(t > 0. && t <= 5., "{t}");
+    }
+
+    /// An original and a burrow holding its backup copy, in a temp folder.
+    fn backed_up(removed: bool) -> (Scratch, String, FileItem) {
+        let tmp = Scratch::new();
+        let original = tmp.file("source\\a.txt");
+        tmp.file("burrow\\.bitburrow\\Backup\\a.txt");
+        let burrow = tmp.0.join("burrow").to_string_lossy().into_owned();
+        let file = FileItem { path: original, target: ".bitburrow\\Backup\\a.txt".into(), verified: true, removed, ..Default::default() };
+        (tmp, burrow, file)
+    }
+    fn copy_of(burrow: &str) -> PathBuf {
+        Path::new(burrow).join(".bitburrow\\Backup\\a.txt")
+    }
+    #[test]
+    fn location_is_the_original_while_it_is_there() {
+        let (_tmp, burrow, mut file) = backed_up(false);
         file.category = "Review".into();
-        file.reason = "Possible ID or contract".into();
-        assert!(file.held());
-        assert_eq!(file.opening(false), Opening::Open);
+        assert_eq!(file.location(&burrow), Some(PathBuf::from(&file.path)));
     }
     #[test]
-    fn double_click_never_opens_a_removed_file() {
-        for (path, category) in [("C:\\a\\photo.jpg", "Images"), ("C:\\a\\tool.exe", "Software"), ("C:\\a\\x.mp4", "Explicit")] {
-            let mut file = clicked(path, category);
-            file.removed = true;
-            file.verified = true;
-            file.target = "E:\\.bitburrow\\Backup\\copy".into();
-            for reveal in [false, true] {
-                assert!(matches!(file.opening(reveal), Opening::Refuse(why) if why.contains("Restore")), "{path}");
-            }
+    fn location_is_the_backup_copy_when_the_original_was_removed() {
+        let (_tmp, burrow, file) = backed_up(true);
+        std::fs::remove_file(&file.path).unwrap();
+        assert_eq!(file.location(&burrow), Some(copy_of(&burrow)));
+    }
+    #[test]
+    fn location_ignores_another_file_at_a_removed_files_old_path() {
+        let (_tmp, burrow, file) = backed_up(true);
+        assert!(Path::new(&file.path).is_file());
+        assert_eq!(file.location(&burrow), Some(copy_of(&burrow)));
+    }
+    #[test]
+    fn location_is_the_backup_copy_when_the_original_is_missing_but_not_marked_removed() {
+        let (_tmp, burrow, file) = backed_up(false);
+        std::fs::remove_file(&file.path).unwrap();
+        assert_eq!(file.location(&burrow), Some(copy_of(&burrow)));
+    }
+    #[test]
+    fn location_is_the_backup_copy_when_a_folder_took_the_originals_place() {
+        let (_tmp, burrow, file) = backed_up(false);
+        std::fs::remove_file(&file.path).unwrap();
+        std::fs::create_dir(&file.path).unwrap();
+        assert_eq!(file.location(&burrow), Some(copy_of(&burrow)));
+    }
+    #[test]
+    fn location_is_none_when_neither_file_is_there() {
+        let (_tmp, burrow, file) = backed_up(false);
+        std::fs::remove_file(&file.path).unwrap();
+        std::fs::remove_file(copy_of(&burrow)).unwrap();
+        assert_eq!(file.location(&burrow), None);
+    }
+    #[test]
+    fn location_does_not_use_an_unverified_copy() {
+        let (_tmp, burrow, mut file) = backed_up(true);
+        file.verified = false;
+        assert_eq!(file.location(&burrow), None);
+        assert_eq!(file.listed_path(&burrow), file.path);
+    }
+    #[test]
+    fn a_target_that_leaves_the_burrow_is_never_used() {
+        let (tmp, burrow, mut file) = backed_up(true);
+        let outside = tmp.file("outside.txt");
+        let rooted = outside[2..].to_string(); // without "C:"
+        for target in ["..\\outside.txt", ".bitburrow\\..\\..\\outside.txt", outside.as_str(), rooted.as_str(), "C:outside.txt", ""] {
+            file.target = target.into();
+            assert_eq!(file.location(&burrow), None, "{target}");
+            assert_eq!(file.listed_path(&burrow), file.path, "{target}");
         }
     }
     #[test]
-    fn double_click_needs_previews_on_for_an_explicit_file() {
-        let file = clicked("C:\\a\\secretname.mp4", "Explicit");
-        let Opening::Refuse(why) = file.opening(false) else { panic!("opened") };
-        assert!(why.contains("Explicit previews") && !why.contains("secretname"), "{why}");
-        assert_eq!(file.opening(true), Opening::Open);
-        assert_eq!(clicked("C:\\a\\x.exe", "Explicit").opening(true), Opening::Show);
+    fn listed_path_is_the_copy_only_for_a_removed_file_and_does_not_look_on_disk() {
+        let mut file = clicked("C:\\bitburrow-test-no-such-root\\s\\a.txt", "Documents");
+        (file.target, file.verified) = (".bitburrow\\Backup\\a.txt".into(), true);
+        let burrow = "C:\\bitburrow-test-no-such-root\\b";
+        assert_eq!(file.listed_path(burrow), file.path);
+        file.removed = true;
+        assert_eq!(file.listed_path(burrow), "C:\\bitburrow-test-no-such-root\\b\\.bitburrow\\Backup\\a.txt");
+    }
+}
+
+/// A temp folder of its own for one test, removed when dropped.
+#[cfg(test)]
+pub(crate) struct Scratch(pub PathBuf);
+#[cfg(test)]
+impl Scratch {
+    pub fn new() -> Self {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        let n = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = std::env::temp_dir().join(format!("bitburrow-test-files-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        Scratch(dir)
+    }
+    /// Writes a file at `relative` and returns its full path.
+    pub fn file(&self, relative: &str) -> String {
+        let path = self.0.join(relative);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, b"test").unwrap();
+        path.to_string_lossy().into_owned()
+    }
+}
+#[cfg(test)]
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
     }
 }

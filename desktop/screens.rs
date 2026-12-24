@@ -395,6 +395,7 @@ impl Desktop {
             }
             self.statusbar(ui, w, h);
             self.undo_toast(ui, w, h);
+            self.notice_toast(ui, w, h);
         });
         self.resize_edges(ui, &ctx, w, h);
         let can_drop = !locked && self.task.is_none() && self.builder.is_none();
@@ -562,6 +563,26 @@ impl Desktop {
         } else if close.on_hover_cursor(CursorIcon::PointingHand).clicked() {
             self.undo = None
         }
+    }
+    /// Shown for 8 seconds, counted only while the window is in front: opening a file puts another one there.
+    fn notice_toast(&mut self, ui: &Ui, w: f32, h: f32) {
+        let ctx = ui.ctx();
+        let Some((text, since)) = &mut self.notice else { return };
+        if !ctx.input(|i| i.focused) {
+            *since = Instant::now()
+        }
+        if since.elapsed().as_secs() >= 8 {
+            self.notice = None;
+            return;
+        }
+        ctx.request_repaint_after(Duration::from_millis(250));
+        let width = text_width(ui, text, FontId::proportional(13.)) + 36.;
+        let above = if self.undo.is_some() { 48. } else { 0. };
+        let r = rect((w - width) * 0.5, h - 24. - 16. - 40. - above, width, 40.);
+        let p = ctx.layer_painter(LayerId::new(Order::Foreground, Id::unique("bitburrow-notice")));
+        p.rect_filled(r.translate(vec2(0., 3.)), 6, Color32::from_rgba_unmultiplied(17, 43, 59, 40));
+        p.rect_filled(r, 6, NAVY);
+        p.text(r.center(), Align2::CENTER_CENTER, text, FontId::proportional(13.), WHITE);
     }
     fn statusbar(&self, ui: &Ui, w: f32, h: f32) {
         let r = rect(0., h - 24., w, 24.);
@@ -1661,7 +1682,7 @@ impl Desktop {
         );
         area.spacing_mut().item_spacing.y = 0.;
         let mut toggle = None;
-        let mut open = None;
+        let (mut open, mut show, mut copy_paths) = (None, None, false);
         ScrollArea::vertical()
             .id_salt(("tree", &self.filter))
             .show_rows(&mut area, 39., self.rows.len(), |ui, range| {
@@ -1822,6 +1843,25 @@ impl Desktop {
                     }
                     resp.context_menu(|ui| {
                         ui.set_min_width(168.);
+                        if row.file.is_some() {
+                            // These change nothing in the catalog, so they also work during a task.
+                            // They go by the selection: a scan that ends can move another file into this row.
+                            let n = self.selected.len();
+                            let id = self.selected.first().copied();
+                            if ui.add_enabled(n == 1, Button::new("Open File")).clicked() {
+                                open = id;
+                                ui.close()
+                            }
+                            if ui.add_enabled(n == 1, Button::new("Show file in Explorer")).clicked() {
+                                show = id;
+                                ui.close()
+                            }
+                            if ui.button(if n > 1 { format!("Copy {} paths", num(n)) } else { "Copy path".into() }).clicked() {
+                                copy_paths = true;
+                                ui.close()
+                            }
+                            ui.separator();
+                        }
                         if self.task.is_some() {
                             ui.label("Operation in progress");
                             return;
@@ -1981,6 +2021,13 @@ impl Desktop {
             });
         if let Some(id) = open {
             self.open_file(id)
+        }
+        if let Some(id) = show {
+            self.show_file(id)
+        }
+        if copy_paths && !self.selected.is_empty() {
+            ui.ctx().copy_text(self.selected_paths());
+            self.say(if self.selected.len() == 1 { "Path copied." } else { "Paths copied." })
         }
         if let Some((key, open)) = toggle {
             self.fold.insert(key, open);

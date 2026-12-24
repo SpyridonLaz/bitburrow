@@ -1,6 +1,6 @@
 # User flows
 
-The egui desktop as of 0.9.0. Screens and labels are the ones in `../desktop/screens.rs`; dialogs are in `../desktop/main.rs` → `dialog()`. One user: the owner.
+The egui desktop as of 0.9.1. Screens and labels are the ones in `../desktop/screens.rs`; dialogs are in `../desktop/main.rs` → `dialog()`. One user: the owner.
 
 1. **First run (owner):** app opens maximised on the **Backup dashboard** with a "Downloads" location → **+ Add backup** or pick a backup location → next action "Scan your first source folder".
 2. **Add sources (owner):** **Collect files** → add a folder (picker or drag folders onto the window; single files are refused) → source appears under **Sources (N)**.
@@ -17,5 +17,5 @@ The egui desktop as of 0.9.0. Screens and labels are the ones in `../desktop/scr
 14. **Restore (owner):** a file whose original is gone stays listed as **Backup only** → right-click → **Restore N files…** (also on files and folders whose originals still exist) → **Put back** in the original folder, or **Choose a folder…** (subfolders are recreated) → report. Nothing is overwritten; a different file in the way gives the restored one a numbered name. Put back files count as normal backed-up originals again.
 15. **Unplugged drive (owner):** backup drive missing → dashboard shows only **Connect <name>** and Collect a banner; the catalog loads by itself when the drive is back. Source drive missing → its files stay listed as they were, the other sources are scanned, and a banner names it.
 16. **Settings (owner):** **Settings** in the app bar → **Video check speed**: Quick, Balanced (default) or Thorough; saved at once, for all locations, used from the next scan the user starts. Videos already checked at least as thoroughly, or backed up, are not checked again.
-17. **Open (owner):** double-click a file → its default program. Programs, scripts and shortcuts are only selected in Explorer. Explicit files need the eye toggle first; a "Backup only" file has to be restored first.
+17. **Open (owner):** double-click a file, or right-click → **Open File** → its default program. **Show file in Explorer** and **Copy path** are in the same menu (Copy path takes the whole selection). All three use the source file, or the backup copy when the source is gone; opening or showing a copy makes it read-only first. Programs, scripts and shortcuts are only selected in Explorer. Explicit files need the eye toggle first, except for Copy path. They also work while a scan or backup runs.
 11. **Help (owner):** **?** or F1 → "What is BitBurrow?" modal with the version.
