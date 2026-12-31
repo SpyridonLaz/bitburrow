@@ -201,7 +201,7 @@ impl FileItem {
         self.held() && self.reason.contains("Detection is off")
     }
     /// The verified backup copy, inside the backup location `burrow`. It isn't checked on disk.
-    fn copy(&self, burrow: &str) -> Option<PathBuf> {
+    pub fn copy(&self, burrow: &str) -> Option<PathBuf> {
         let inside = Path::new(&self.target).components().all(|c| matches!(c, Component::Normal(_)));
         (self.restorable() && inside).then(|| Path::new(burrow).join(&self.target))
     }
@@ -327,6 +327,11 @@ pub struct Profile {
     pub removed: usize,
 }
 impl Profile {
+    /// The folders it watches: its sources, or the backup location itself when it has none.
+    pub fn watched(&self) -> impl Iterator<Item = &str> {
+        let own = self.sources.is_empty().then_some(&self.root);
+        self.sources.iter().chain(own).map(String::as_str)
+    }
     /// Source cleanup is offered only when every file still on disk has a verified copy.
     pub fn cleanable(&self) -> bool {
         self.total > self.removed && self.copied == self.total && self.held == 0
@@ -1742,6 +1747,11 @@ mod tests {
         assert_eq!(file.listed_path(burrow), file.path);
         file.removed = true;
         assert_eq!(file.listed_path(burrow), "C:\\bitburrow-test-no-such-root\\b\\.bitburrow\\Backup\\a.txt");
+    }
+    #[test]
+    fn watched_is_the_sources_or_the_location_itself() {
+        assert_eq!(prof("D:\\b", &[]).watched().collect::<Vec<_>>(), ["D:\\b"]);
+        assert_eq!(prof("D:\\b", &["C:\\a", "C:\\c"]).watched().collect::<Vec<_>>(), ["C:\\a", "C:\\c"]);
     }
 }
 
