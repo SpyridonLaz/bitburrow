@@ -4,6 +4,8 @@
 - [ ] Install BitBurrow 0.6.0 through Forge and confirm it starts
 
 ## Next
+- [ ] Release 0.10.0 (status files for other apps): push the tag `v0.10.0` on the merge commit, when the user says so
+- [ ] Status files, rare leftovers: R-79 to R-81 and S-35 in `risks.md`. R-78 and R-82 were fixed after that review (`Links::pause`, new tests); the next skeptic run can close their rows
 - [ ] Small gaps from 0.9.1: copies lose the "downloaded from the internet" mark (V-9), and the double-click speed is read only at start (S-32)
 - [ ] Rare cases left open in the backup safety change: R-52 to R-55 in `risks.md` (R-55 has a tested fix there)
 - [ ] Walk **Delete source files…** on disposable data only: corrupt copy, changed original, missing copy, held file, unscanned file, cancel mid-run

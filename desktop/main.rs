@@ -1,4 +1,5 @@
 #![cfg_attr(not(feature = "render"), windows_subsystem = "windows")]
+mod links;
 mod model;
 #[cfg(feature = "render")]
 mod render;
@@ -117,6 +118,8 @@ struct Desktop {
     offline: bool,
     /// Sources the last scan couldn't find; their items stay listed as they were.
     missing: Vec<String>,
+    /// Tells other apps which of their files are backed up.
+    links: links::Links,
 }
 struct Undo {
     text: String,
@@ -128,6 +131,7 @@ impl Desktop {
         Self {
             profiles: profiles(),
             prefs: load_prefs(),
+            links: links::Links::new(config().map(|c| c.with_file_name("desktop-links.json"))),
             filter: "General".into(),
             preview: true,
             ..Default::default()
@@ -137,6 +141,7 @@ impl Desktop {
         &self.profiles[self.idx]
     }
     fn store(&self) {
+        self.links.watching(&self.profiles);
         let Some(config) = config() else { return };
         if let Some(p) = config.parent() {
             let _ = std::fs::create_dir_all(p);
@@ -672,6 +677,7 @@ impl Desktop {
         let old_held = self.profile().held;
         self.profiles[self.idx].stats(&self.files);
         self.store();
+        self.links.publish(self.profile(), &self.files);
         if matches!(t.cmd.as_str(), "standalone" | "scan" | "untrack")
             || t.cmd == "load" && !self.files.is_empty()
         {
@@ -1644,6 +1650,7 @@ impl Desktop {
                     self.watch = None;
                     self.probe = None;
                 }
+                self.links.pause();
                 self.retiring = Some(root.clone());
                 self.status = "Removing the burrow from the drive…".into();
                 self.launch(ctx, json!({"cmd":"retire","root":root}))
@@ -3179,5 +3186,253 @@ mod tests {
         d.probe = None;
         d.monitor(&ctx);
         assert!(d.probe.is_none());
+    }
+
+    // --- `.burrowlink` status files, written and taken back by the desktop. links.rs has the file rules.
+    const LINK_ID: &str = "3f2504e0-4f89-41d3-9a0c-0305e82c3301";
+    const OTHER_ID: &str = "9b1deb4d-3b7d-4bad-9bdd-2b0d7b3dcb6d";
+    /// A backup location in `tmp` with the drive number `id`.
+    fn link_location(tmp: &Scratch, name: &str, id: &str) -> String {
+        std::fs::write(tmp.file(&format!("{name}\\.bitburrow\\drive.id")), id).unwrap();
+        tmp.0.join(name).to_string_lossy().into_owned()
+    }
+    /// A folder in `tmp` with a link folder that scans ignore.
+    fn link_source(tmp: &Scratch, name: &str) -> String {
+        tmp.file(&format!("{name}\\.burrowlink\\.burrowignore"));
+        tmp.0.join(name).to_string_lossy().into_owned()
+    }
+    fn statuses(source: &str) -> Vec<std::path::PathBuf> {
+        let mut found: Vec<_> = std::fs::read_dir(std::path::Path::new(source).join(".burrowlink"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| !p.ends_with(".burrowignore"))
+            .collect();
+        found.sort();
+        found
+    }
+    fn status_of(source: &str, id: &str) -> std::path::PathBuf {
+        std::path::Path::new(source).join(".burrowlink").join(format!("status-{}.json", id.replace('-', "")))
+    }
+    fn states(source: &str) -> serde_json::Value {
+        let found = statuses(source);
+        assert_eq!(found.len(), 1, "{found:?}");
+        serde_json::from_str::<serde_json::Value>(&std::fs::read_to_string(&found[0]).unwrap()).unwrap()["files"].clone()
+    }
+    fn link_profile(root: &str, sources: &[&str]) -> Profile {
+        Profile { root: root.into(), sources: sources.iter().map(|s| s.to_string()).collect(), ..Default::default() }
+    }
+    /// A desktop whose burrow, "burrow" in `tmp`, watches `sources`.
+    fn link_desk(tmp: &Scratch, sources: &[&str]) -> Desktop {
+        let mut d = auto_desk();
+        d.profiles[0] = link_profile(&link_location(tmp, "burrow", LINK_ID), sources);
+        d
+    }
+    /// Finishes a task and waits for the status files.
+    fn link_finish(d: &mut Desktop, cmd: &str, result: Vec<FileItem>) {
+        finish(d, cmd, result);
+        d.links.finish();
+    }
+    #[test]
+    fn every_successful_task_that_lists_files_writes_the_status_file() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        for cmd in ["load", "scan", "copy", "restore", "edit", "clean", "standalone", "untrack"] {
+            let mut d = link_desk(&tmp, &[&source]);
+            link_finish(&mut d, cmd, vec![found(&format!("{source}\\a.txt"), "h1", "Documents")]);
+            assert_eq!(states(&source), serde_json::json!({"h1":"ready"}), "{cmd}");
+            std::fs::remove_file(&statuses(&source)[0]).unwrap();
+        }
+    }
+    #[test]
+    fn an_edit_and_a_backup_refresh_the_status_file() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        let mut d = link_desk(&tmp, &[&source]);
+        let file = found(&format!("{source}\\a.txt"), "h1", "Documents");
+        link_finish(&mut d, "scan", vec![file.clone()]);
+        assert_eq!(states(&source)["h1"], "ready");
+        link_finish(&mut d, "edit", vec![FileItem { category: "Review".into(), ..file.clone() }]);
+        assert_eq!(states(&source)["h1"], "attention");
+        tmp.file("burrow\\.bitburrow\\Backup\\a.txt");
+        link_finish(&mut d, "copy", vec![FileItem { verified: true, target: ".bitburrow\\Backup\\a.txt".into(), bytes: 4, ..file }]);
+        assert_eq!(states(&source)["h1"], "backed_up");
+    }
+    #[test]
+    fn a_task_that_ends_in_an_error_writes_no_status_file() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        for cmd in ["load", "scan", "copy", "restore", "edit", "clean", "standalone", "untrack"] {
+            let mut d = link_desk(&tmp, &[&source]);
+            d.files = vec![found(&format!("{source}\\a.txt"), "h1", "Documents")];
+            d.links.watching(&d.profiles);
+            let (task, replies, _) = fake(serde_json::json!({"cmd":cmd}));
+            d.task = Some(task);
+            replies.send(serde_json::json!({"kind":"error","message":"boom"})).unwrap();
+            replies.send(exit()).unwrap();
+            d.receive(&eframe::egui::Context::default());
+            d.links.finish();
+            assert!(statuses(&source).is_empty(), "{cmd}");
+        }
+    }
+    #[test]
+    fn a_task_that_lists_nothing_writes_no_status_file() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        for cmd in ["pick", "thumb", "cleancheck"] {
+            let mut d = link_desk(&tmp, &[&source]);
+            d.links.watching(&d.profiles);
+            link_finish(&mut d, cmd, vec![]);
+            assert!(statuses(&source).is_empty(), "{cmd}");
+        }
+    }
+    #[test]
+    fn a_status_file_that_cannot_be_written_does_not_change_the_scan_result() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        let mut d = link_desk(&tmp, &[&source]);
+        let file = found(&format!("{source}\\a.txt"), "h1", "Documents");
+        std::fs::create_dir(status_of(&source, LINK_ID)).unwrap();
+        link_finish(&mut d, "scan", vec![file]);
+        assert_eq!(d.status, "Scan complete    \u{b7}    1 files    \u{b7}    0 on hold    \u{b7}    0 skipped    \u{b7}    0 errors");
+        assert_eq!((d.files.len(), d.files[0].verified), (1, false));
+        assert_eq!(statuses(&source), vec![status_of(&source, LINK_ID)]);
+    }
+    #[test]
+    fn the_status_goes_out_for_the_open_location() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        let mut d = link_desk(&tmp, &[&source]);
+        d.profiles.push(link_profile(&link_location(&tmp, "second", OTHER_ID), &[&source]));
+        d.idx = 1;
+        link_finish(&mut d, "scan", vec![found(&format!("{source}\\a.txt"), "h1", "Documents")]);
+        assert_eq!(statuses(&source), vec![status_of(&source, OTHER_ID)]);
+    }
+    /// Profiles "burrow" (sources a, b) and "second" (source a), each with its status files written.
+    fn two_linked(tmp: &Scratch, a: &str, b: &str) -> Desktop {
+        let mut d = link_desk(tmp, &[a, b]);
+        d.profiles.push(link_profile(&link_location(tmp, "second", OTHER_ID), &[a]));
+        d.links.watching(&d.profiles);
+        for p in &d.profiles {
+            d.links.publish(p, &[]);
+        }
+        d.links.finish();
+        assert_eq!((statuses(a).len(), statuses(b).len()), (2, 1));
+        d
+    }
+    #[test]
+    fn removing_a_source_takes_back_only_this_burrows_status_file_there() {
+        let tmp = Scratch::new();
+        let (a, b) = (link_source(&tmp, "a"), link_source(&tmp, "b"));
+        let mut d = two_linked(&tmp, &a, &b);
+        d.value = format!("{}\\", a.to_uppercase());
+        d.remove_source(&eframe::egui::Context::default());
+        d.links.finish();
+        assert_eq!(statuses(&a), vec![status_of(&a, OTHER_ID)]);
+        assert_eq!(statuses(&b), vec![status_of(&b, LINK_ID)]);
+    }
+    #[test]
+    fn forgetting_a_location_takes_back_its_status_files_in_every_source() {
+        let tmp = Scratch::new();
+        let (a, b) = (link_source(&tmp, "a"), link_source(&tmp, "b"));
+        let mut d = two_linked(&tmp, &a, &b);
+        d.idx = 1; // another burrow is open: nothing to reload
+        d.forget_profile(&eframe::egui::Context::default(), 0);
+        d.links.finish();
+        assert_eq!(statuses(&a), vec![status_of(&a, OTHER_ID)]);
+        assert!(statuses(&b).is_empty());
+    }
+    #[test]
+    fn a_burrow_removed_from_the_drive_takes_back_its_status_files() {
+        let tmp = Scratch::new();
+        let (a, b) = (link_source(&tmp, "a"), link_source(&tmp, "b"));
+        let mut d = two_linked(&tmp, &a, &b);
+        d.idx = 1;
+        d.retiring = Some(d.profiles[0].root.clone());
+        link_finish(&mut d, "retire", vec![]);
+        assert_eq!(d.profiles.len(), 1);
+        assert_eq!(statuses(&a), vec![status_of(&a, OTHER_ID)]);
+        assert!(statuses(&b).is_empty());
+    }
+    #[test]
+    fn adding_a_first_source_takes_back_the_status_file_in_the_location() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        let mut d = link_desk(&tmp, &[]);
+        let root = link_source(&tmp, "burrow");
+        link_finish(&mut d, "scan", vec![]);
+        assert_eq!(statuses(&root).len(), 1);
+        d.task = None;
+        d.add_source(&eframe::egui::Context::default(), source);
+        d.links.finish();
+        assert!(statuses(&root).is_empty());
+    }
+    #[test]
+    fn removing_a_location_from_the_drive_lets_go_of_the_backup_first() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        let mut d = link_desk(&tmp, &[&source]);
+        tmp.file("burrow\\.bitburrow\\Backup\\a");
+        // Checking these takes far longer than the click below: unless it is stopped, the old file is still there.
+        let files: Vec<_> = (0..20_000)
+            .map(|i| FileItem { verified: true, target: ".bitburrow\\Backup\\a".into(), bytes: 4, ..found(&format!("{source}\\{i}"), &format!("{i}"), "Documents") })
+            .collect();
+        d.links.watching(&d.profiles);
+        d.links.publish(d.profile(), &files[..1]);
+        d.links.finish();
+        assert_eq!(statuses(&source).len(), 1);
+        d.links.publish(d.profile(), &files);
+        (d.target, d.tidy) = (0, true);
+        d.confirm_dialog(&eframe::egui::Context::default(), "Remove location");
+        assert!(statuses(&source).is_empty());
+        assert!(d.retiring.is_some());
+    }
+    #[test]
+    fn after_a_restart_the_desktop_still_takes_back_what_it_wrote() {
+        sandbox();
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        let root = link_location(&tmp, "burrow", LINK_ID);
+        // The only test that uses the list in the settings folder: `watching` deletes what it does not know.
+        let mut d = Desktop::new();
+        d.profiles = vec![link_profile(&root, &[&source])];
+        d.links.watching(&d.profiles);
+        d.links.publish(d.profile(), &[]);
+        d.links.finish();
+        drop(d);
+        assert_eq!(statuses(&source).len(), 1);
+        let d = Desktop::new();
+        d.links.watching(&[]);
+        d.links.finish();
+        assert!(statuses(&source).is_empty());
+    }
+    #[test]
+    fn the_first_task_after_a_start_writes_the_status_file() {
+        let tmp = Scratch::new();
+        let source = link_source(&tmp, "src");
+        let mut d = link_desk(&tmp, &[&source]);
+        // Announcing this many takes a moment: a list sent ahead of it would be dropped as not watched.
+        let many: Vec<_> = (0..20_000).map(|i| format!("{ROOT}\\{i}")).collect();
+        d.profiles.push(link_profile(ROOT, &many.iter().map(String::as_str).collect::<Vec<_>>()));
+        // The thread is up, so it takes what is sent at once. It has not been told what is watched.
+        d.links.watching(&[]);
+        d.links.finish();
+        // A load that lists nothing: with files it would also start a watcher over all those folders.
+        link_finish(&mut d, "load", vec![]);
+        assert_eq!(statuses(&source), vec![status_of(&source, LINK_ID)]);
+    }
+    #[test]
+    fn a_missing_source_folder_does_not_stop_removing_or_forgetting() {
+        let tmp = Scratch::new();
+        let gone = "C:\\bitburrow-test-no-such-root\\source";
+        let mut d = link_desk(&tmp, &[gone]);
+        d.value = gone.into();
+        d.remove_source(&eframe::egui::Context::default());
+        assert!(d.profiles[0].sources.is_empty());
+        d.profiles[0].sources = vec![gone.into()];
+        d.profiles.push(link_profile(ROOT, &[]));
+        d.idx = 1;
+        d.forget_profile(&eframe::egui::Context::default(), 0);
+        d.links.finish();
+        assert_eq!(d.profiles.len(), 1);
     }
 }

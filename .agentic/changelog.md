@@ -2,6 +2,9 @@
 
 Newest first. One line per change.
 
+## 2026-12-30 (0.10.0, branch link-status)
+- Status files for other apps: a source with a `.burrowlink` folder gets the backup state of its files by SHA-256 (`integrations.md` → Status files for other apps)
+
 ## 2026-12-24 (0.9.1, branch open-backup-copies)
 - Double-click opens the backup copy when the original is gone, instead of refusing
 - A backup copy is made read-only when it is opened or shown in Explorer, so most programs can't save into it
